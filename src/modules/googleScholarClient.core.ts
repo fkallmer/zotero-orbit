@@ -45,9 +45,7 @@ export interface ScholarQuery {
   authors: readonly string[]
   /** Publication year, if the item has a usable one. */
   year?: number
-  /** Match the title loosely instead of as a quoted phrase. */
-  fuzzyTitle?: boolean
-  /** Add `as_sauthors`, narrowing the search to the first few surnames. */
+  /** Add the first author's surname to the search terms. */
   matchAuthors?: boolean
   /** Restrict to year +/- 2, for titles that recur across the literature. */
   dateRange?: boolean
@@ -60,9 +58,6 @@ export interface ScholarQuery {
  * let the matching pick the work further down. Still one request.
  */
 export const SCHOLAR_RESULTS_PER_PAGE = 5
-
-/** At most this many surnames go into `as_sauthors`; more only hurts recall. */
-const MAX_AUTHORS_IN_QUERY = 5
 
 /** How far either side of the publication year `dateRange` reaches. */
 const YEAR_RANGE_SLACK = 2
@@ -83,30 +78,26 @@ export function stripTitleMarkup(title: string, parse?: (html: string) => string
 /**
  * Build the Scholar search URL.
  *
- * `as_occt=title` restricts matching to titles, and `num` asks for a few
- * results (see `SCHOLAR_RESULTS_PER_PAGE`) rather than Scholar's default ten.
+ * The title goes in unquoted, followed by the first author's surname, the way
+ * a person would type it ("modern electrodynamics zangwill"). A quoted phrase
+ * restricted to titles (`as_occt=title`) with `as_sauthors` missed works that
+ * Scholar holds under a slightly different title, and ranked longer titles
+ * containing the phrase first. The loose search is safe because the hit still
+ * has to start with the item's title (see `hitTitleSimilarity`), and `num`
+ * asks for a few results (see `SCHOLAR_RESULTS_PER_PAGE`) to pick from.
+ * One surname only: Scholar requires every term, and a co-author spelled or
+ * transliterated differently would lose the work.
  */
 export function buildScholarUrl(query: ScholarQuery): string {
   const title = stripTitleMarkup(query.title)
   if (!title) throw new Error('Cannot search Google Scholar without a title')
 
-  // An unquoted title matches loosely and routinely returns a different paper.
-  // Quoting is the safer default; `fuzzyTitle` is the opt-out for hand-entered
-  // records whose titles do not match the published one exactly.
-  const titleTerm = query.fuzzyTitle ? title : `"${title}"`
-
+  const surname = query.matchAuthors ? query.authors.find((name) => name.trim())?.trim() : undefined
   const params = new URLSearchParams({
     hl: 'en',
-    q: titleTerm,
-    as_epq: '',
-    as_occt: 'title',
+    q: surname ? `${title} ${surname}` : title,
     num: String(SCHOLAR_RESULTS_PER_PAGE),
   })
-
-  if (query.matchAuthors && query.authors.length > 0) {
-    // Scholar expects surnames joined by `+` in this parameter, not spaces.
-    params.set('as_sauthors', query.authors.slice(0, MAX_AUTHORS_IN_QUERY).join('+'))
-  }
 
   if (query.dateRange && Number.isInteger(query.year)) {
     const year = query.year as number
@@ -362,7 +353,7 @@ function leadingWords(resultTitle: string, itemTitle: string): string {
 /**
  * Which search found a hit, and what else vouches for it.
  *
- * - `title`: the title search, narrowed to titles and authors.
+ * - `title`: the title search, by the title and the first author's surname.
  * - `doi-linked`: the DOI search, and the hit links to that DOI.
  * - `doi-unlinked`: the DOI search, and nothing but the title vouches for it.
  */
@@ -392,11 +383,74 @@ export function hitTitleSimilarity(itemTitle: string, resultTitle: string, kind:
 }
 
 /**
+ * The authors part of a result's byline (`<div class="gs_a">`), the text
+ * before the first " - " that leads on to year and venue, and whether Scholar
+ * cut the list short with "…". `null` when the result has no byline.
+ */
+export function extractResultAuthors(html: string): { authors: string; truncated: boolean } | null {
+  const match = /<div[^>]*class="[^"]*\bgs_a\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i.exec(html)
+  if (!match) return null
+  const text = match[1]
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;|&#160;|\u00a0/g, ' ')
+    .replace(/&hellip;|&#8230;/g, '…')
+    .replace(/&#8206;|‎/g, '')
+    .replace(/&amp;/g, '&')
+    .replace(/&#39;/g, "'")
+  const authors = text.split(/\s[-–]\s/)[0].trim()
+  return { authors, truncated: authors.endsWith('…') }
+}
+
+/** Ways a surname may be spelled in Scholar's byline: diacritics dropped, or German umlauts spelled out. */
+function surnameVariants(surname: string): string[] {
+  const spelledOut = surname
+    .replace(/ä/g, 'ae')
+    .replace(/ö/g, 'oe')
+    .replace(/ü/g, 'ue')
+    .replace(/Ä/g, 'Ae')
+    .replace(/Ö/g, 'Oe')
+    .replace(/Ü/g, 'Ue')
+  return [...new Set([surname, spelledOut].map((name) => normalizeForCompare(name.replace(/ß/g, 'ss'))))].filter(
+    Boolean,
+  )
+}
+
+/**
+ * Does a hit's byline name one of the item's authors?
+ *
+ * The title alone cannot tell a work from a review of it: Physics Today's
+ * review of Zangwill's "Modern Electrodynamics" is titled "Modern
+ * Electrodynamics" too, by JS Russ, and is uncited, so it stored 0 for the
+ * book. Scholar shows initials and surnames ("JS Russ", "P Russer, M
+ * Mongiardo"), so a surname is looked for as whole words: "Russ" is not
+ * "Russer". A multi-word surname ("Von Wahl") also counts by its last word.
+ *
+ * - `match`: a surname appears.
+ * - `mismatch`: the byline lists authors in full and none is the item's.
+ * - `unknown`: no byline, no surnames to check, or a list cut short with "…"
+ *   that may hide the author. Not grounds to reject.
+ */
+export function hitAuthorAgreement(itemSurnames: readonly string[], html: string): 'match' | 'mismatch' | 'unknown' {
+  const byline = extractResultAuthors(html)
+  const surnames = itemSurnames.map((name) => name.trim()).filter(Boolean)
+  if (!byline || !byline.authors || surnames.length === 0) return 'unknown'
+  const line = ` ${normalizeForCompare(byline.authors.replace(/ß/g, 'ss'))} `
+  for (const surname of surnames) {
+    for (const variant of surnameVariants(surname)) {
+      const words = variant.split(' ')
+      const last = words[words.length - 1]
+      if (line.includes(` ${variant} `) || (last.length > 1 && line.includes(` ${last} `))) return 'match'
+    }
+  }
+  return byline.truncated ? 'unknown' : 'mismatch'
+}
+
+/**
  * Minimum agreement before a Scholar hit is accepted as the same work.
  *
- * Scholar is asked for a quoted title, so a hit is usually right -- but when
- * it is not, the count is silently attributed to the wrong paper. 0.8 tolerates a missing subtitle word or a stray
- * edition marker while rejecting a merely related work.
+ * Scholar answers a loose search with whatever ranks highest, and a wrong hit
+ * silently hands its count to the item. 0.8 tolerates a missing subtitle word
+ * or a stray edition marker while rejecting a merely related work.
  */
 export const TITLE_MATCH_THRESHOLD = 0.8
 
