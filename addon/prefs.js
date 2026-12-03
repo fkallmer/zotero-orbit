@@ -44,3 +44,7 @@ pref('adoptedLegacyState', false)
 // Set once the Google Scholar "not found" verdicts recorded while Google's
 // interstitial was misread have been dropped. See resetScholarIgnoresOnce.
 pref('scholarIgnoresReset', false)
+
+// Set once those verdicts have been dropped again for the DOI search, which
+// can find items the title search missed.
+pref('scholarDoiIgnoresReset', false)

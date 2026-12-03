@@ -53,6 +53,14 @@ export interface ScholarQuery {
   dateRange?: boolean
 }
 
+/**
+ * How many results a search asks for. The top hit is not always the work: a
+ * short title such as "Modern electrodynamics" also matches longer titles
+ * that contain it, and Scholar may rank one of those first. A few more hits
+ * let the matching pick the work further down. Still one request.
+ */
+export const SCHOLAR_RESULTS_PER_PAGE = 5
+
 /** At most this many surnames go into `as_sauthors`; more only hurts recall. */
 const MAX_AUTHORS_IN_QUERY = 5
 
@@ -75,9 +83,8 @@ export function stripTitleMarkup(title: string, parse?: (html: string) => string
 /**
  * Build the Scholar search URL.
  *
- * `as_occt=title` restricts matching to titles and `num=1` asks for a single
- * result -- we only ever read the first hit, and a smaller page is a smaller
- * imposition on Scholar.
+ * `as_occt=title` restricts matching to titles, and `num` asks for a few
+ * results (see `SCHOLAR_RESULTS_PER_PAGE`) rather than Scholar's default ten.
  */
 export function buildScholarUrl(query: ScholarQuery): string {
   const title = stripTitleMarkup(query.title)
@@ -93,7 +100,7 @@ export function buildScholarUrl(query: ScholarQuery): string {
     q: titleTerm,
     as_epq: '',
     as_occt: 'title',
-    num: '1',
+    num: String(SCHOLAR_RESULTS_PER_PAGE),
   })
 
   if (query.matchAuthors && query.authors.length > 0) {
@@ -108,6 +115,24 @@ export function buildScholarUrl(query: ScholarQuery): string {
   }
 
   const base = query.endpoint.endsWith('/') ? query.endpoint : `${query.endpoint}/`
+  return `${base}scholar?${params.toString()}`
+}
+
+/**
+ * Build a Scholar search for a DOI.
+ *
+ * Scholar has no DOI field, so this is a full-text search for the quoted DOI.
+ * It finds works whose title Scholar holds in a form the title search misses,
+ * typically a book whose subtitle or volume label Scholar dropped. Because it
+ * is full text, it can also hit a paper that merely cites the DOI, so the
+ * caller still has to check the hit (see `resultLinksToDoi`). No `as_occt`
+ * (a DOI is never in a title) and no authors (they only cost recall here).
+ */
+export function buildScholarDoiUrl(endpoint: string, doi: string): string {
+  const term = doi.trim()
+  if (!term) throw new Error('Cannot search Google Scholar without a DOI')
+  const params = new URLSearchParams({ hl: 'en', q: `"${term}"`, num: String(SCHOLAR_RESULTS_PER_PAGE) })
+  const base = endpoint.endsWith('/') ? endpoint : `${endpoint}/`
   return `${base}scholar?${params.toString()}`
 }
 
@@ -211,6 +236,23 @@ export function hasCitationResults(html: string): boolean {
   )
 }
 
+/** Opens each result block on a Scholar results page. */
+const RESULT_BLOCK_START = /<div\b[^>]*class="gs_r gs_or gs_scl"/g
+
+/**
+ * Split a results page into one chunk of HTML per result, in Scholar's order.
+ *
+ * Each chunk runs from its result's opening tag to the next one's (the last
+ * to the end of the page), so the per-result readers below, which look for
+ * the first title, link or "Cited by", read that result and no other. A page
+ * without the block markup comes back whole, as a single result.
+ */
+export function splitScholarResults(html: string): string[] {
+  const starts = [...html.matchAll(RESULT_BLOCK_START)].map((match) => match.index ?? 0)
+  if (starts.length === 0) return [html]
+  return starts.map((start, i) => html.slice(start, starts[i + 1] ?? html.length))
+}
+
 /**
  * Pull the title of the first result out of a Scholar page.
  *
@@ -233,6 +275,45 @@ export function extractResultTitle(html: string): string | null {
     .replace(/^\s*(?:\[[A-Z]+\]\s*)+/, '')
   const cleaned = text.replace(/\s+/g, ' ').trim()
   return cleaned || null
+}
+
+/** The link of the first result's title, if it has one (`[CITATION]` hits do not). */
+export function extractResultLink(html: string): string | null {
+  const match = /<h3[^>]*class="[^"]*\bgs_rt\b[^"]*"[^>]*>([\s\S]*?)<\/h3>/i.exec(html)
+  if (!match) return null
+  const href = /<a\b[^>]*\bhref="([^"]+)"/i.exec(match[1])
+  return href ? href[1].replace(/&amp;/g, '&') : null
+}
+
+/**
+ * Does the first result link to the publisher's page for this DOI?
+ *
+ * Publisher URLs often carry the DOI (`link.springer.com/book/10.1007/…`,
+ * `iopscience.iop.org/article/10.1088/…`). A paper that only cites the DOI
+ * links to its own page, so this tells the work apart from its citers where
+ * the titles cannot. Compared case-insensitively and percent-decoded, since
+ * DOIs are case-insensitive and URLs often encode the `/`.
+ *
+ * The DOI has to end where the link's path segment ends. A chapter's DOI
+ * extends its book's (`10.1007/978-3-658-07790-7_3`), and a chapter hit must
+ * not hand its count to the book.
+ */
+export function resultLinksToDoi(html: string, doi: string): boolean {
+  const link = extractResultLink(html)
+  const wanted = doi.trim().toLowerCase()
+  if (!link || !wanted) return false
+  let decoded = link
+  try {
+    decoded = decodeURIComponent(link)
+  } catch {
+    // A stray `%` in the URL; compare it as it stands.
+  }
+  decoded = decoded.toLowerCase()
+  for (let at = decoded.indexOf(wanted); at !== -1; at = decoded.indexOf(wanted, at + 1)) {
+    const rest = decoded.slice(at + wanted.length)
+    if (rest === '' || /^(?:[/?#&]|\.pdf\b)/.test(rest)) return true
+  }
+  return false
 }
 
 /** Lowercase, strip punctuation and diacritics, collapse spaces. */
@@ -263,11 +344,58 @@ export function titleSimilarity(itemTitle: string, resultTitle: string): number 
 }
 
 /**
+ * The opening words of a result title, as many as the item title has plus a
+ * little slack (a leading article, a stray word).
+ *
+ * A longer result is the work with its subtitle only when it starts with the
+ * item's title. A short title such as "Modern electrodynamics" otherwise
+ * matches any work that merely contains it: "Fields, networks, computational
+ * methods, and systems in modern electrodynamics: a tribute to Leopold B.
+ * Felsen" covers both words, yet is a different book.
+ */
+function leadingWords(resultTitle: string, itemTitle: string): string {
+  const itemCount = normalizeForCompare(itemTitle).split(' ').filter(Boolean).length
+  const window = itemCount + Math.floor(itemCount / 4) + 1
+  return normalizeForCompare(resultTitle).split(' ').filter(Boolean).slice(0, window).join(' ')
+}
+
+/**
+ * Which search found a hit, and what else vouches for it.
+ *
+ * - `title`: the title search, narrowed to titles and authors.
+ * - `doi-linked`: the DOI search, and the hit links to that DOI.
+ * - `doi-unlinked`: the DOI search, and nothing but the title vouches for it.
+ */
+export type ScholarHitKind = 'title' | 'doi-linked' | 'doi-unlinked'
+
+/**
+ * How well a hit's title agrees with the item's (0 to 1), compared against
+ * `TITLE_MATCH_THRESHOLD`, which already tolerates a fifth of the words
+ * differing.
+ *
+ * - `title`: the result's opening words must cover the item's words; a longer
+ *   result title is the work with its subtitle, but only if it starts with
+ *   the item's title (see `leadingWords`).
+ * - `doi-linked`: either title may hold the other. The link already names the
+ *   work, so the title only has to be plausible, and Scholar often drops a
+ *   book's subtitle or volume label ("Mathematik für Ingenieure und
+ *   Naturwissenschaftler" for "… Band 2: Ein Lehr- und Arbeitsbuch …").
+ * - `doi-unlinked`: both ways. The full-text DOI search also finds papers
+ *   citing the DOI under a longer title ("… for industrial process
+ *   tomography"), which a one-way check would pass.
+ */
+export function hitTitleSimilarity(itemTitle: string, resultTitle: string, kind: ScholarHitKind): number {
+  if (kind === 'title') return titleSimilarity(itemTitle, leadingWords(resultTitle, itemTitle))
+  const covered = titleSimilarity(itemTitle, resultTitle)
+  const contained = titleSimilarity(resultTitle, itemTitle)
+  return kind === 'doi-linked' ? Math.max(covered, contained) : Math.min(covered, contained)
+}
+
+/**
  * Minimum agreement before a Scholar hit is accepted as the same work.
  *
- * Scholar is asked for a quoted title and returns `num=1` results, so the top
- * hit is usually right -- but when it is not, the count is silently attributed
- * to the wrong paper. 0.8 tolerates a missing subtitle word or a stray
+ * Scholar is asked for a quoted title, so a hit is usually right -- but when
+ * it is not, the count is silently attributed to the wrong paper. 0.8 tolerates a missing subtitle word or a stray
  * edition marker while rejecting a merely related work.
  */
 export const TITLE_MATCH_THRESHOLD = 0.8

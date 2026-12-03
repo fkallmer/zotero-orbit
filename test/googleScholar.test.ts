@@ -2,11 +2,17 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import {
+  buildScholarDoiUrl,
   buildScholarUrl,
+  extractResultLink,
   extractResultTitle,
   hasCitationResults,
   hasRecaptcha,
+  hitTitleSimilarity,
   parseScholarCount,
+  resultLinksToDoi,
+  SCHOLAR_RESULTS_PER_PAGE,
+  splitScholarResults,
   stripTitleMarkup,
   TITLE_MATCH_THRESHOLD,
   titleSimilarity,
@@ -73,6 +79,150 @@ describe('buildScholarUrl', () => {
 
   it('refuses to search with an empty title', () => {
     assert.throws(() => buildScholarUrl({ ...base, title: '   ' }), /without a title/)
+  })
+})
+
+describe('buildScholarDoiUrl', () => {
+  it('searches the quoted DOI in full text, without title or author restrictions', () => {
+    const url = new URL(buildScholarDoiUrl('https://scholar.google.com', '10.1007/978-3-658-07790-7'))
+    assert.equal(url.pathname, '/scholar')
+    assert.equal(url.searchParams.get('q'), '"10.1007/978-3-658-07790-7"')
+    assert.equal(url.searchParams.get('as_occt'), null)
+    assert.equal(url.searchParams.get('as_sauthors'), null)
+    assert.equal(url.searchParams.get('num'), String(SCHOLAR_RESULTS_PER_PAGE))
+  })
+
+  it('refuses to search with an empty DOI', () => {
+    assert.throws(() => buildScholarDoiUrl('https://scholar.google.com', ' '), /without a DOI/)
+  })
+})
+
+describe('resultLinksToDoi', () => {
+  const hit = (href: string): string =>
+    '<div class="gs_r gs_or gs_scl"><h3 class="gs_rt"><span>[BOOK]</span> ' +
+    `<a id="x" href="${href}">Mathematik</a></h3></div>`
+
+  it('reads the link of the first result', () => {
+    assert.equal(extractResultLink(hit('https://a.example/x?y=1&amp;z=2')), 'https://a.example/x?y=1&z=2')
+    assert.equal(extractResultLink('<h3 class="gs_rt"><span>[CITATION]</span> No link</h3>'), null)
+  })
+
+  it('accepts a publisher link that carries the DOI', () => {
+    const html = hit('https://link.springer.com/book/10.1007/978-3-658-07790-7')
+    assert.equal(resultLinksToDoi(html, '10.1007/978-3-658-07790-7'), true)
+  })
+
+  it('compares case-insensitively and percent-decoded', () => {
+    const html = hit('https://iopscience.iop.org/article/10.1088%2F0967-3334%2F21%2F1%2F311/meta')
+    assert.equal(resultLinksToDoi(html, '10.1088/0967-3334/21/1/311'), true)
+    assert.equal(
+      resultLinksToDoi(
+        hit('https://x.example/10.1016/B978-0-12-823015-2.00005-4'),
+        '10.1016/b978-0-12-823015-2.00005-4',
+      ),
+      true,
+    )
+  })
+
+  it('does not hand a chapter hit to its book', () => {
+    const html = hit('https://link.springer.com/chapter/10.1007/978-3-658-07790-7_3')
+    assert.equal(resultLinksToDoi(html, '10.1007/978-3-658-07790-7'), false)
+  })
+
+  it('rejects a citing paper that links elsewhere', () => {
+    assert.equal(resultLinksToDoi(hit('https://www.mdpi.com/1424-8220/20/1/1'), '10.1007/978-3-658-07790-7'), false)
+  })
+})
+
+describe('splitScholarResults', () => {
+  const block = (title: string, href: string, cited: number) =>
+    `<div class="gs_r gs_or gs_scl" data-cid="x"><div class="gs_ri">` +
+    `<h3 class="gs_rt"><span>[BOOK]</span> <a href="${href}">${title}</a></h3>` +
+    `<div class="gs_fl gs_flb"><a href="/scholar?cites=1">Cited by ${cited}</a></div></div></div>`
+  const page =
+    `<div id="gs_res_ccl_mid">` +
+    block(
+      'Fields, networks, computational methods, and systems in <b>modern electrodynamics</b>: a tribute to Leopold B. Felsen',
+      'https://books.google.com/books?id=1',
+      3,
+    ) +
+    block('<b>Modern electrodynamics</b>', 'https://doi.org/10.1017/CBO9781139034777', 1343) +
+    `</div><div id="gs_bdy_ft">Related searches</div>`
+
+  it('reads each result on its own, in Scholar order', () => {
+    const results = splitScholarResults(page)
+    assert.equal(results.length, 2)
+    assert.equal(parseScholarCount(results[0]), 3)
+    assert.equal(extractResultTitle(results[1]), 'Modern electrodynamics')
+    assert.equal(parseScholarCount(results[1]), 1343)
+    assert.equal(resultLinksToDoi(results[0], '10.1017/CBO9781139034777'), false)
+    assert.equal(resultLinksToDoi(results[1], '10.1017/CBO9781139034777'), true)
+  })
+
+  it('lets the title check skip a higher-ranked hit that only contains the title', () => {
+    const scores = splitScholarResults(page).map((html) =>
+      hitTitleSimilarity('Modern electrodynamics', extractResultTitle(html) ?? '', 'title'),
+    )
+    assert.ok(scores[0] < TITLE_MATCH_THRESHOLD)
+    assert.equal(scores[1], 1)
+  })
+
+  it('returns a page without result blocks whole', () => {
+    const bare = '<h3 class="gs_rt">Only</h3>'
+    assert.deepEqual(splitScholarResults(bare), [bare])
+  })
+})
+
+describe('hitTitleSimilarity', () => {
+  const item = 'Electromagnetic induction tomography'
+  const citing = 'Electromagnetic induction tomography for industrial process monitoring of molten metal'
+  const book =
+    'Mathematik für Ingenieure und Naturwissenschaftler Band 2: Ein Lehr- und Arbeitsbuch für das Grundstudium'
+  const shortened = 'Mathematik für Ingenieure und Naturwissenschaftler'
+
+  it('accepts a longer title from a title search, which is the work with its subtitle', () => {
+    assert.equal(hitTitleSimilarity(item, citing, 'title'), 1)
+  })
+
+  it('rejects a longer title from a title search that only contains the item title', () => {
+    // Scholar's top hit for the quoted "Modern electrodynamics" (Zangwill).
+    const tribute =
+      'Fields, networks, computational methods, and systems in modern electrodynamics: a tribute to Leopold B. Felsen'
+    assert.ok(hitTitleSimilarity('Modern electrodynamics', tribute, 'title') < TITLE_MATCH_THRESHOLD)
+    assert.equal(hitTitleSimilarity('Modern electrodynamics', 'Modern electrodynamics', 'title'), 1)
+  })
+
+  it('tolerates a leading article the item title lacks', () => {
+    assert.equal(hitTitleSimilarity('Feynman lectures on physics', 'The Feynman lectures on physics', 'title'), 1)
+  })
+
+  it('rejects a shortened title from a title search', () => {
+    assert.ok(hitTitleSimilarity(book, shortened, 'title') < TITLE_MATCH_THRESHOLD)
+  })
+
+  it('accepts a shortened title when the hit links to the DOI', () => {
+    assert.equal(hitTitleSimilarity(book, shortened, 'doi-linked'), 1)
+  })
+
+  it('still rejects an unrelated title when the hit links to the DOI', () => {
+    assert.ok(
+      hitTitleSimilarity(book, 'Inverse acoustic and electromagnetic scattering theory', 'doi-linked') <
+        TITLE_MATCH_THRESHOLD,
+    )
+  })
+
+  it('rejects a longer title from an unlinked DOI hit, which may be a paper citing the DOI', () => {
+    assert.ok(hitTitleSimilarity(item, citing, 'doi-unlinked') < TITLE_MATCH_THRESHOLD)
+  })
+
+  it('rejects a shortened title from an unlinked DOI hit', () => {
+    assert.ok(hitTitleSimilarity(book, shortened, 'doi-unlinked') < TITLE_MATCH_THRESHOLD)
+  })
+
+  it('tolerates a word differing in an unlinked DOI hit', () => {
+    const title = 'Hardware acceleration of electromagnetic tomography image reconstruction based on FPGA'
+    const variant = 'Hardware acceleration of electromagnetic tomography image reconstruction using FPGA'
+    assert.ok(hitTitleSimilarity(title, variant, 'doi-unlinked') >= TITLE_MATCH_THRESHOLD)
   })
 })
 

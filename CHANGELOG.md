@@ -4,6 +4,31 @@ All notable changes to Orbit. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) as far as a 0.x plugin can.
 
+## [Unreleased]
+
+### Changed
+
+- **Google Scholar searches by DOI first.** An item with a DOI is searched by
+  that DOI, and by title only when the DOI finds nothing. The title search
+  missed books whose title Scholar holds without the subtitle or volume label.
+  A DOI hit must match the title too, with some tolerance: if its link carries
+  the DOI, one title may hold the other, so a shortened book title passes;
+  if not, both titles must largely agree, since the search also finds papers
+  that only cite the DOI. A chapter's link
+  does not count for its book. Stored Scholar "not found" verdicts are dropped
+  once, so automatic updates search those items again.
+
+### Fixed
+
+- **Google Scholar no longer takes a longer title that merely contains the
+  item's.** A title-search hit may add a subtitle, but it now has to start
+  with the item's title. "Modern electrodynamics" (Zangwill) had matched
+  "Fields, networks, computational methods, and systems in modern
+  electrodynamics: a tribute to Leopold B. Felsen" and stored that book's count.
+- **Google Scholar looks past the top hit.** A search now asks for five
+  results and takes the one whose title fits best, so the work is found even
+  when Scholar ranks a longer title containing it first. Still one request.
+
 ## [0.3.3] — 2026-11-21
 
 ### Added

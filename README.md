@@ -71,6 +71,14 @@ count at all shows `–` once a lookup has come back empty; its tooltip names th
 sources that reported the work missing, or says it had no DOI or other
 identifier to look it up by.
 
+Google Scholar searches by DOI first and by title only when the DOI finds
+nothing. A DOI does not depend on how a title is written; Scholar often holds a
+book without the subtitle or volume label Zotero has, and the title search then
+misses it. A DOI hit must match the title too, with some tolerance. If it
+links to the DOI, one title may hold the other, so a shortened book title
+passes. If not, it may be a paper that only cites the DOI, so both titles must
+largely agree.
+
 Google sometimes puts a check in front of Scholar. In an update you start
 yourself, Orbit passes a JavaScript check in a hidden browser and opens a
 CAPTCHA in Zotero's viewer; once you solve it, the count is read from that
@@ -264,8 +272,8 @@ reload button refetches.
 Orbit sends only what a lookup needs, and only to the source that answers it:
 
 - **Identifiers** (DOI, arXiv ID, PMID) of the items you look up, to the
-  sources you enabled. Titles and authors go to Google Scholar, which has no
-  other way to search, and titles to OpenAlex for items with no identifier,
+  sources you enabled. DOIs, titles and authors go to Google Scholar, which
+  has no other way to search, and titles to OpenAlex for items with no identifier,
   if OpenAlex is enabled.
 - **Your contact address**, if you set one, to Crossref and OpenAlex.
 - **Your API keys**, each only to its own service, in a request header — never
