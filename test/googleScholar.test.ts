@@ -11,6 +11,7 @@ import {
   hasRecaptcha,
   hitAuthorAgreement,
   hitTitleSimilarity,
+  isCutOffTitle,
   parseScholarCount,
   resultLinksToDoi,
   SCHOLAR_RESULTS_PER_PAGE,
@@ -463,5 +464,35 @@ describe('hitAuthorAgreement', () => {
     const [first] = splitScholarResults(html)
     assert.equal(extractResultAuthors(first)?.authors, 'KE Kurrer')
     assert.equal(hitAuthorAgreement(['Papula'], first), 'mismatch')
+  })
+})
+
+describe('isCutOffTitle', () => {
+  const item = 'Inverse Acoustic and Electromagnetic Scattering Theory'
+
+  it("takes Scholar's shortened record of Colton and Kress's book for the start of its title", () => {
+    assert.equal(isCutOffTitle(item, 'Inverse Acoustic and Electromagnetic'), true)
+    assert.ok(hitTitleSimilarity(item, 'Inverse Acoustic and Electromagnetic', 'title') < TITLE_MATCH_THRESHOLD)
+  })
+
+  it('needs at least four words, in the same order, and fewer than the item has', () => {
+    assert.equal(isCutOffTitle(item, 'Inverse Acoustic and'), false)
+    assert.equal(isCutOffTitle(item, 'Acoustic and Electromagnetic Scattering'), false)
+    assert.equal(isCutOffTitle(item, 'Inverse Electromagnetic and Acoustic'), false)
+    assert.equal(isCutOffTitle(item, item), false)
+  })
+
+  it('leaves the cut-off record by Colton apart from the review by Sleeman, which only the byline tells', () => {
+    const hit = (title: string, byline: string): string =>
+      `<div class="gs_r gs_or gs_scl"><div class="gs_ri"><h3 class="gs_rt"><a href="#">${title}</a></h3>` +
+      `<div class="gs_a">${byline}</div><div class="gs_fl gs_flb"><a href="#">Cited by 8848</a></div></div></div>`
+    const book = hit('Inverse Acoustic and Electromagnetic', 'D Colton - Inside out, 2003 - books.google.com')
+    assert.equal(hitAuthorAgreement(['Colton', 'Kress'], book), 'match')
+    const review = hit(
+      'Inverse acoustic and electromagnetic scattering theory (d. colton and r. kress)',
+      'BD Sleeman - SIAM Review, 1994 - SIAM',
+    )
+    assert.equal(hitTitleSimilarity(item, extractResultTitle(review) ?? '', 'title'), 1)
+    assert.equal(hitAuthorAgreement(['Colton', 'Kress'], review), 'mismatch')
   })
 })

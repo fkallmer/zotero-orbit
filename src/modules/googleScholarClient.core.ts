@@ -450,6 +450,26 @@ export function hitAuthorAgreement(itemSurnames: readonly string[], html: string
   return byline.truncated ? 'unknown' : 'mismatch'
 }
 
+/** The fewest words a cut-off title must keep to stand for the work (see `isCutOffTitle`). */
+export const MIN_CUT_OFF_TITLE_WORDS = 4
+
+/**
+ * Is the result's title the item's title cut short, word for word?
+ *
+ * Scholar holds Colton and Kress's "Inverse Acoustic and Electromagnetic
+ * Scattering Theory", cited 8848 times, as "Inverse Acoustic and
+ * Electromagnetic". That covers four of six words, below
+ * `TITLE_MATCH_THRESHOLD`. A shortened title says little on its own, so the
+ * caller also requires the byline to name one of the item's authors, and at
+ * least `MIN_CUT_OFF_TITLE_WORDS` words must remain.
+ */
+export function isCutOffTitle(itemTitle: string, resultTitle: string): boolean {
+  const itemWords = normalizeForCompare(itemTitle).split(' ').filter(Boolean)
+  const resultWords = normalizeForCompare(resultTitle).split(' ').filter(Boolean)
+  if (resultWords.length < MIN_CUT_OFF_TITLE_WORDS || resultWords.length >= itemWords.length) return false
+  return resultWords.every((word, i) => word === itemWords[i])
+}
+
 /**
  * Minimum agreement before a Scholar hit is accepted as the same work.
  *

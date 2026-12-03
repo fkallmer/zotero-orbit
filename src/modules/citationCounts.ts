@@ -46,6 +46,7 @@ import {
   GOOGLE_SCHOLAR_DATABASE,
   hitAuthorAgreement,
   hitTitleSimilarity,
+  isCutOffTitle,
   isScholarChallenge,
   parseScholarCount,
   resultLinksToDoi,
@@ -1947,7 +1948,18 @@ function readScholarCount(
     const linksToDoi = doi !== undefined && resultLinksToDoi(block, doi)
     const hitKind = doi === undefined ? 'title' : linksToDoi ? 'doi-linked' : 'doi-unlinked'
     const similarity = hitTitleSimilarity(searchedTitle, resultTitle, hitKind)
-    if (similarity < TITLE_MATCH_THRESHOLD) {
+    // Scholar sometimes holds a work under the start of its title only. Such a
+    // hit counts when its byline names one of the item's authors outright.
+    const cutOff =
+      similarity < TITLE_MATCH_THRESHOLD &&
+      isCutOffTitle(searchedTitle, resultTitle) &&
+      hitAuthorAgreement(authors, block) === 'match'
+    if (cutOff) {
+      debugLog(
+        `Citation debug - Google Scholar hit holds the start of the title, by one of its authors: "${resultTitle}"`,
+      )
+    }
+    if (similarity < TITLE_MATCH_THRESHOLD && !cutOff) {
       debugLog(
         `Citation debug - Google Scholar hit rejected (${similarity.toFixed(2)} < ${TITLE_MATCH_THRESHOLD}): ` +
           `wanted "${searchedTitle}", got "${resultTitle}"`,
