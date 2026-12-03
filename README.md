@@ -79,6 +79,10 @@ links to the DOI, one title may hold the other, so a shortened book title
 passes. If not, it may be a paper that only cites the DOI, so both titles must
 largely agree.
 
+Every Scholar hit must also name one of the item's authors, unless it links to
+the DOI or Scholar cut the author list short. A review often carries the title
+of the book it reviews, and would otherwise pass for it.
+
 Google sometimes puts a check in front of Scholar. In an update you start
 yourself, Orbit passes a JavaScript check in a hidden browser and opens a
 CAPTCHA in Zotero's viewer; once you solve it, the count is read from that

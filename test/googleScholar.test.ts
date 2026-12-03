@@ -426,6 +426,36 @@ describe('hitAuthorAgreement', () => {
     assert.equal(hitAuthorAgreement([], hit('Modern Electrodynamics', 'JS Russ - 2015 - pubs.aip.org')), 'unknown')
   })
 
+  it('does not reject a byline that has no author part', () => {
+    assert.equal(
+      hitAuthorAgreement(['Zangwill'], hit('Modern electrodynamics', '2013 - Cambridge University Press')),
+      'unknown',
+    )
+    assert.equal(
+      hitAuthorAgreement(['Zangwill'], hit('Modern electrodynamics', 'Physics Today, 2015 - pubs.aip.org')),
+      'unknown',
+    )
+  })
+
+  it("rejects both reviews of Zangwill's book on the recorded results page", async () => {
+    const { readFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const html = readFileSync(
+      join(import.meta.dirname, 'fixtures', 'scholar', 'results-modern-electrodynamics.html'),
+      'utf8',
+    )
+    const titled = splitScholarResults(html).filter(
+      (block) =>
+        hitTitleSimilarity('Modern electrodynamics', extractResultTitle(block) ?? '', 'title') >= TITLE_MATCH_THRESHOLD,
+    )
+    // Russ's review and Peters's review both start with the book's title.
+    assert.deepEqual(
+      titled.map((block) => extractResultAuthors(block)?.authors),
+      ['JS Russ', 'T Peters'],
+    )
+    for (const block of titled) assert.equal(hitAuthorAgreement(['Zangwill'], block), 'mismatch')
+  })
+
   it("rejects the Stahlbau review of Papula's textbook in the recorded fixture", async () => {
     const { readFileSync } = await import('node:fs')
     const { join } = await import('node:path')

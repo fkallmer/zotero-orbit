@@ -386,6 +386,10 @@ export function hitTitleSimilarity(itemTitle: string, resultTitle: string, kind:
  * The authors part of a result's byline (`<div class="gs_a">`), the text
  * before the first " - " that leads on to year and venue, and whether Scholar
  * cut the list short with "…". `null` when the result has no byline.
+ *
+ * Some bylines have no author part and open with the venue or year
+ * ("2013 - Cambridge University Press", "Nature, 2010 - nature.com"); a first
+ * part holding a year is no author list, and comes back empty.
  */
 export function extractResultAuthors(html: string): { authors: string; truncated: boolean } | null {
   const match = /<div[^>]*class="[^"]*\bgs_a\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i.exec(html)
@@ -397,7 +401,8 @@ export function extractResultAuthors(html: string): { authors: string; truncated
     .replace(/&#8206;|‎/g, '')
     .replace(/&amp;/g, '&')
     .replace(/&#39;/g, "'")
-  const authors = text.split(/\s[-–]\s/)[0].trim()
+  const first = text.split(/\s[-–]\s/)[0].trim()
+  const authors = /\b(?:1[5-9]|20)\d\d\b/.test(first) ? '' : first
   return { authors, truncated: authors.endsWith('…') }
 }
 
