@@ -95,7 +95,8 @@ explains how to capture it with a headless browser.
 ## Releasing
 
 1. Set `"version"` in `package.json` by hand.
-2. `yarn release:build` (builds with `ORBIT_NO_BUMP=1` and lints).
+2. `yarn release:build` (builds with `ORBIT_NO_BUMP=1` and an empty
+   `ORBIT_CONTACT`, so no `.orbit-contact` address gets in, and lints).
 3. Add the release to `CHANGELOG.md`, commit, tag `vX.Y.Z`, push, and attach
    `.scaffold/build/orbit.xpi` to the GitHub release.
 4. Replace `update.json` on the **Update channel** release (tag `release`),

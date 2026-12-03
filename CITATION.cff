@@ -4,15 +4,15 @@ title: 'Orbit: citation counts, context and collection analysis for Zotero'
 type: software
 authors:
   - family-names: Kallmer
-    given-names: Falk
+    given-names: Falk-Richard
 repository-code: 'https://github.com/fkallmer/zotero-orbit'
 url: 'https://github.com/fkallmer/zotero-orbit'
 # As package.json declares it: AGPL-3.0, with one file under MPL-2.0.
 license:
   - AGPL-3.0
   - MPL-2.0
-version: 0.3.3
-date-released: 2026-11-21
+version: 0.3.4
+date-released: 2026-12-03
 keywords:
   - Zotero
   - bibliometrics
