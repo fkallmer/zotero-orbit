@@ -37,10 +37,10 @@ All notable changes to Orbit. The format follows
   Scholar's title and author filters, which let unrelated works through anyway.
 - **Google Scholar finds a work it holds under a shortened title.** A hit
   whose title is the start of the item's, at least four words long, counts
-  when its byline names one of the item's authors. Scholar lists Colton and
-  Kress's "Inverse Acoustic and Electromagnetic Scattering Theory", cited 8848
-  times, as "Inverse Acoustic and Electromagnetic", and the item was stored as
-  not found.
+  when it links to the item's DOI or its byline, given in full, names every
+  author of the item. One author in common is not enough: Colton's 2003
+  survey "Inverse Acoustic and Electromagnetic", cited 8848 times, is not his
+  and Kress's book "Inverse Acoustic and Electromagnetic Scattering Theory".
 
 ## [0.3.3] — 2026-11-21
 

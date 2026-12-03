@@ -439,15 +439,38 @@ export function hitAuthorAgreement(itemSurnames: readonly string[], html: string
   const byline = extractResultAuthors(html)
   const surnames = itemSurnames.map((name) => name.trim()).filter(Boolean)
   if (!byline || !byline.authors || surnames.length === 0) return 'unknown'
-  const line = ` ${normalizeForCompare(byline.authors.replace(/ß/g, 'ss'))} `
-  for (const surname of surnames) {
-    for (const variant of surnameVariants(surname)) {
-      const words = variant.split(' ')
-      const last = words[words.length - 1]
-      if (line.includes(` ${variant} `) || (last.length > 1 && line.includes(` ${last} `))) return 'match'
-    }
-  }
+  const line = bylineForCompare(byline.authors)
+  if (surnames.some((surname) => bylineNames(line, surname))) return 'match'
   return byline.truncated ? 'unknown' : 'mismatch'
+}
+
+function bylineForCompare(authors: string): string {
+  return ` ${normalizeForCompare(authors.replace(/ß/g, 'ss'))} `
+}
+
+function bylineNames(line: string, surname: string): boolean {
+  return surnameVariants(surname).some((variant) => {
+    const words = variant.split(' ')
+    const last = words[words.length - 1]
+    return line.includes(` ${variant} `) || (last.length > 1 && line.includes(` ${last} `))
+  })
+}
+
+/**
+ * Does a hit's byline, given in full, name every one of the item's authors?
+ *
+ * The stricter test for a cut-off title (see `isCutOffTitle`), where one
+ * author in common is not enough: Colton alone wrote a 2003 survey also
+ * titled "Inverse Acoustic and Electromagnetic …", cited 8848 times, which
+ * is not his and Kress's book. A byline cut short with "…" cannot show every
+ * author, so it does not pass.
+ */
+export function hitNamesAllAuthors(itemSurnames: readonly string[], html: string): boolean {
+  const byline = extractResultAuthors(html)
+  const surnames = itemSurnames.map((name) => name.trim()).filter(Boolean)
+  if (!byline || !byline.authors || byline.truncated || surnames.length === 0) return false
+  const line = bylineForCompare(byline.authors)
+  return surnames.every((surname) => bylineNames(line, surname))
 }
 
 /** The fewest words a cut-off title must keep to stand for the work (see `isCutOffTitle`). */
@@ -456,12 +479,12 @@ export const MIN_CUT_OFF_TITLE_WORDS = 4
 /**
  * Is the result's title the item's title cut short, word for word?
  *
- * Scholar holds Colton and Kress's "Inverse Acoustic and Electromagnetic
- * Scattering Theory", cited 8848 times, as "Inverse Acoustic and
- * Electromagnetic". That covers four of six words, below
- * `TITLE_MATCH_THRESHOLD`. A shortened title says little on its own, so the
- * caller also requires the byline to name one of the item's authors, and at
- * least `MIN_CUT_OFF_TITLE_WORDS` words must remain.
+ * Scholar sometimes shortens a long title, which then falls below
+ * `TITLE_MATCH_THRESHOLD`. A shortened title says little on its own: the
+ * start of a book's title is often the title of an earlier paper by one of
+ * its authors. So at least `MIN_CUT_OFF_TITLE_WORDS` words must remain, and
+ * the caller also requires the byline to name every author of the item
+ * (`hitNamesAllAuthors`).
  */
 export function isCutOffTitle(itemTitle: string, resultTitle: string): boolean {
   const itemWords = normalizeForCompare(itemTitle).split(' ').filter(Boolean)

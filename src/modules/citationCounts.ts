@@ -45,6 +45,7 @@ import {
   extractResultTitle,
   GOOGLE_SCHOLAR_DATABASE,
   hitAuthorAgreement,
+  hitNamesAllAuthors,
   hitTitleSimilarity,
   isCutOffTitle,
   isScholarChallenge,
@@ -1949,15 +1950,14 @@ function readScholarCount(
     const hitKind = doi === undefined ? 'title' : linksToDoi ? 'doi-linked' : 'doi-unlinked'
     const similarity = hitTitleSimilarity(searchedTitle, resultTitle, hitKind)
     // Scholar sometimes holds a work under the start of its title only. Such a
-    // hit counts when its byline names one of the item's authors outright.
+    // hit counts when it links to the DOI or its byline names every author of
+    // the item: one author in common lets in an earlier paper by that author.
     const cutOff =
       similarity < TITLE_MATCH_THRESHOLD &&
       isCutOffTitle(searchedTitle, resultTitle) &&
-      hitAuthorAgreement(authors, block) === 'match'
+      (linksToDoi || hitNamesAllAuthors(authors, block))
     if (cutOff) {
-      debugLog(
-        `Citation debug - Google Scholar hit holds the start of the title, by one of its authors: "${resultTitle}"`,
-      )
+      debugLog(`Citation debug - Google Scholar hit holds the start of the title, by all its authors: "${resultTitle}"`)
     }
     if (similarity < TITLE_MATCH_THRESHOLD && !cutOff) {
       debugLog(

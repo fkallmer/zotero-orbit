@@ -10,6 +10,7 @@ import {
   hasCitationResults,
   hasRecaptcha,
   hitAuthorAgreement,
+  hitNamesAllAuthors,
   hitTitleSimilarity,
   isCutOffTitle,
   parseScholarCount,
@@ -470,7 +471,7 @@ describe('hitAuthorAgreement', () => {
 describe('isCutOffTitle', () => {
   const item = 'Inverse Acoustic and Electromagnetic Scattering Theory'
 
-  it("takes Scholar's shortened record of Colton and Kress's book for the start of its title", () => {
+  it("takes a title cut short, word for word, for the start of the item's", () => {
     assert.equal(isCutOffTitle(item, 'Inverse Acoustic and Electromagnetic'), true)
     assert.ok(hitTitleSimilarity(item, 'Inverse Acoustic and Electromagnetic', 'title') < TITLE_MATCH_THRESHOLD)
   })
@@ -482,12 +483,22 @@ describe('isCutOffTitle', () => {
     assert.equal(isCutOffTitle(item, item), false)
   })
 
-  it('leaves the cut-off record by Colton apart from the review by Sleeman, which only the byline tells', () => {
-    const hit = (title: string, byline: string): string =>
-      `<div class="gs_r gs_or gs_scl"><div class="gs_ri"><h3 class="gs_rt"><a href="#">${title}</a></h3>` +
-      `<div class="gs_a">${byline}</div><div class="gs_fl gs_flb"><a href="#">Cited by 8848</a></div></div></div>`
-    const book = hit('Inverse Acoustic and Electromagnetic', 'D Colton - Inside out, 2003 - books.google.com')
-    assert.equal(hitAuthorAgreement(['Colton', 'Kress'], book), 'match')
+  const hit = (title: string, byline: string): string =>
+    `<div class="gs_r gs_or gs_scl"><div class="gs_ri"><h3 class="gs_rt"><a href="#">${title}</a></h3>` +
+    `<div class="gs_a">${byline}</div><div class="gs_fl gs_flb"><a href="#">Cited by 8848</a></div></div></div>`
+
+  it("does not take Colton's 2003 survey for his book with Kress: the byline must name every author", () => {
+    const survey = hit('Inverse Acoustic and Electromagnetic', 'D Colton - Inside out, 2003 - books.google.com')
+    assert.equal(hitAuthorAgreement(['Colton', 'Kress'], survey), 'match')
+    assert.equal(hitNamesAllAuthors(['Colton', 'Kress'], survey), false)
+    const book = hit('Inverse Acoustic and Electromagnetic', 'D Colton, R Kress - 2019 - Springer')
+    assert.equal(hitNamesAllAuthors(['Colton', 'Kress'], book), true)
+    const cutShort = hit('Inverse Acoustic and Electromagnetic', 'D Colton, R Kress, … - 2019 - Springer')
+    assert.equal(hitNamesAllAuthors(['Colton', 'Kress'], cutShort), false)
+    assert.equal(hitNamesAllAuthors([], book), false)
+  })
+
+  it('leaves the review by Sleeman apart, which only the byline tells', () => {
     const review = hit(
       'Inverse acoustic and electromagnetic scattering theory (d. colton and r. kress)',
       'BD Sleeman - SIAM Review, 1994 - SIAM',
