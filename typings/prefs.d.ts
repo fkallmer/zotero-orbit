@@ -34,6 +34,7 @@ declare namespace _ZoteroTypes {
       "graphShowGaps": boolean;
       "adoptedLegacyState": boolean;
       "scholarIgnoresReset": boolean;
+      "scholarDoiIgnoresReset": boolean;
     };
   }
 }

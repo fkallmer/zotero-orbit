@@ -37,15 +37,18 @@ import { notifySemanticScholarUnavailable } from './degradedNotice'
 import { readFwci, recordFwci } from './fwciTracker'
 import { loadScholarInBackground, solveScholarInViewer } from './googleScholarBrowser'
 import {
+  buildScholarDoiUrl,
   buildScholarUrl,
   challengeNeedsPerson,
   classifyScholarPage,
   extractResultTitle,
   GOOGLE_SCHOLAR_DATABASE,
+  hitTitleSimilarity,
   isScholarChallenge,
   parseScholarCount,
+  resultLinksToDoi,
+  splitScholarResults,
   TITLE_MATCH_THRESHOLD,
-  titleSimilarity,
 } from './googleScholarClient.core'
 import { getIgnorePolicy } from './ignorePolicy'
 import { itemKeys } from './libraryMatch.core'
@@ -1670,10 +1673,11 @@ class DBInterface {
     const authors = (item.getCreators() || []).map((creator) => creator.lastName).filter(Boolean)
     const year = Number.parseInt(item.getField('year'), 10)
 
+    const endpoint = getPref('googleScholarEndpoint') || 'https://scholar.google.com'
     let url: string
     try {
       url = buildScholarUrl({
-        endpoint: getPref('googleScholarEndpoint') || 'https://scholar.google.com',
+        endpoint,
         title: parseMarkup(rawTitle),
         authors,
         year: Number.isNaN(year) ? undefined : year,
@@ -1684,37 +1688,31 @@ class DBInterface {
       return { count: -1, status: 'no_identifier', message: 'No usable title to search with' }
     }
 
-    // A run that already failed to get past Google's check does not knock
-    // again for every remaining item; each try would wait or open a window.
     const run = scholarRun
-    if (interactive && run.challengeUnpassed) {
-      return { count: -1, status: 'rate_limited', message: 'Google Scholar verification not passed in this run' }
+    const title = parseMarkup(rawTitle)
+
+    // A DOI comes first: it does not depend on how the title is written, and
+    // Scholar often holds a book without the subtitle or volume label Zotero
+    // has, which a quoted title search then misses. The title search is the
+    // fallback, for items without a DOI and for DOIs Scholar does not find.
+    const doi = Helpers.getAllItemIdentifiers(item).find((identifier) => identifier.type === 'doi')?.id
+    let doiResult: LookupResult | null = null
+    if (doi) {
+      const byDoi = await searchScholar(buildScholarDoiUrl(endpoint, doi), run, interactive)
+      // A search that could not finish says nothing about the item, and the
+      // title search would meet the same check; retry the item later.
+      if (byDoi.kind === 'failed') return byDoi.result
+      doiResult = readScholarCount(byDoi.page, title, doi)
+      if (doiResult.status !== 'not_found') return doiResult
+      debugLog(`Citation debug - DOI search failed (${doiResult.message}); searching Google Scholar by title`)
     }
 
-    await RateLimitManager.waitForRateLimit(GOOGLE_SCHOLAR_DATABASE)
-    debugLog('Citation debug - Fetching from Google Scholar:', url)
-
-    const fetched = await fetchScholarPage(url)
-    if (fetched.kind === 'failed') return fetched.result
-    let page = fetched.page
-
-    if (classifyScholarPage(page.html, page.url) === 'challenge') {
-      // Google wants a check passed first. That says nothing about the item.
-      // Only a run a person started tries to get past it; an automatic run
-      // backs off instead of opening browsers unprompted.
-      debugLog(`Citation debug - Google Scholar asked for verification (${page.url})`)
-      const passed = interactive
-        ? await passScholarChallenge(url, page.html, () => !addon.data.alive || run !== scholarRun)
-        : null
-      if (!passed) {
-        if (interactive) run.challengeUnpassed = true
-        RateLimitManager.handleRateLimit(GOOGLE_SCHOLAR_DATABASE)
-        return { count: -1, status: 'rate_limited', message: 'Google Scholar is asking for verification' }
-      }
-      page = passed
+    const byTitle = await searchScholar(url, run, interactive)
+    const titleResult = byTitle.kind === 'page' ? readScholarCount(byTitle.page, title) : byTitle.result
+    if (doiResult && titleResult.status === 'not_found') {
+      return { ...titleResult, message: `By DOI: ${doiResult.message}; by title: ${titleResult.message}` }
     }
-
-    return readScholarCount(page, parseMarkup(rawTitle))
+    return titleResult
   }
 
   /**
@@ -1784,6 +1782,51 @@ async function fetchScholarPage(
   }
 }
 
+/**
+ * Run one Scholar search: pace it, fetch it, and get past Google's check if
+ * this run may. Returns the page that answers the search, or the result to
+ * report when there is none.
+ */
+async function searchScholar(
+  url: string,
+  run: typeof scholarRun,
+  interactive: boolean,
+): Promise<{ kind: 'page'; page: ScholarPage } | { kind: 'failed'; result: LookupResult }> {
+  // A run that already failed to get past Google's check does not knock
+  // again for every remaining item; each try would wait or open a window.
+  if (interactive && run.challengeUnpassed) {
+    return {
+      kind: 'failed',
+      result: { count: -1, status: 'rate_limited', message: 'Google Scholar verification not passed in this run' },
+    }
+  }
+
+  await RateLimitManager.waitForRateLimit(GOOGLE_SCHOLAR_DATABASE)
+  debugLog('Citation debug - Fetching from Google Scholar:', url)
+
+  const fetched = await fetchScholarPage(url)
+  if (fetched.kind === 'failed') return fetched
+  const page = fetched.page
+  if (classifyScholarPage(page.html, page.url) !== 'challenge') return fetched
+
+  // Google wants a check passed first. That says nothing about the item.
+  // Only a run a person started tries to get past it; an automatic run
+  // backs off instead of opening browsers unprompted.
+  debugLog(`Citation debug - Google Scholar asked for verification (${page.url})`)
+  const passed = interactive
+    ? await passScholarChallenge(url, page.html, () => !addon.data.alive || run !== scholarRun)
+    : null
+  if (!passed) {
+    if (interactive) run.challengeUnpassed = true
+    RateLimitManager.handleRateLimit(GOOGLE_SCHOLAR_DATABASE)
+    return {
+      kind: 'failed',
+      result: { count: -1, status: 'rate_limited', message: 'Google Scholar is asking for verification' },
+    }
+  }
+  return { kind: 'page', page: passed }
+}
+
 /** A page that answers the search: results, or Scholar saying there are none. */
 function isScholarAnswer(page: ScholarPage): boolean {
   const kind = classifyScholarPage(page.html, page.url)
@@ -1851,23 +1894,26 @@ async function saveScholarDebugPage(page: ScholarPage, kind: string): Promise<vo
 /**
  * Turn a Scholar page into a lookup result.
  *
- * "Not found" needs evidence: Scholar's own no-results notice, or a top hit
- * that is a different work. Any page that is neither a result nor that notice
- * is a transient failure. Before, every unrecognised page counted as "not
+ * "Not found" needs evidence: Scholar's own no-results notice, or hits that
+ * are all different works.
+ *
+ * Every hit has to match the title, a DOI hit included: loosely when it links
+ * to the DOI, both ways when it does not, since the full-text search also
+ * finds papers citing the DOI. Any page that is neither a result nor that
+ * notice is a transient failure. Before, every unrecognised page counted as "not
  * found", so Google's interstitial stored that verdict for every item it met.
  */
-function readScholarCount(page: ScholarPage, searchedTitle: string): LookupResult {
+function readScholarCount(page: ScholarPage, searchedTitle: string, doi?: string): LookupResult {
   const kind = classifyScholarPage(page.html, page.url)
   if (kind === 'challenge') {
     RateLimitManager.handleRateLimit(GOOGLE_SCHOLAR_DATABASE)
     return { count: -1, status: 'rate_limited', message: 'Google Scholar is asking for verification' }
   }
   if (kind === 'no_results') {
-    debugLog('Citation debug - Google Scholar found no result for this title')
+    debugLog(`Citation debug - Google Scholar found no result for this ${doi ? 'DOI' : 'title'}`)
     return { count: 0, status: 'not_found', message: 'No matching Google Scholar result' }
   }
-  const count = kind === 'results' ? parseScholarCount(page.html) : null
-  if (count === null) {
+  if (kind !== 'results') {
     debugLog(`Citation debug - Unrecognised Google Scholar page (${page.url})`)
     return { count: -1, status: 'transient_error', message: 'Unrecognised Google Scholar page' }
   }
@@ -1876,23 +1922,49 @@ function readScholarCount(page: ScholarPage, searchedTitle: string): LookupResul
   // an unrelated paper's count gets written to this item and nothing ever
   // flags it. Three near-identical textbook titles in one library returned
   // 626, 2 and 0 citations; at most one of those was right.
-  const resultTitle = extractResultTitle(page.html)
-  if (!resultTitle) {
+  //
+  // Every result on the page is checked, not just the top one: Scholar may
+  // rank a longer title that contains the item's above the work itself. The
+  // closest title wins, and on a tie the higher-ranked result.
+  let best: { count: number; title: string; similarity: number; linksToDoi: boolean } | null = null
+  let firstTitle: string | null = null
+  let readable = false
+  for (const block of splitScholarResults(page.html)) {
+    const count = parseScholarCount(block)
+    const resultTitle = extractResultTitle(block)
+    if (count === null || !resultTitle) continue
+    readable = true
+    firstTitle ??= resultTitle
+    // A DOI hit is checked by its title too, how strictly depends on whether
+    // it links to the DOI (see hitTitleSimilarity).
+    const linksToDoi = doi !== undefined && resultLinksToDoi(block, doi)
+    const hitKind = doi === undefined ? 'title' : linksToDoi ? 'doi-linked' : 'doi-unlinked'
+    const similarity = hitTitleSimilarity(searchedTitle, resultTitle, hitKind)
+    if (similarity < TITLE_MATCH_THRESHOLD) {
+      debugLog(
+        `Citation debug - Google Scholar hit rejected (${similarity.toFixed(2)} < ${TITLE_MATCH_THRESHOLD}): ` +
+          `wanted "${searchedTitle}", got "${resultTitle}"`,
+      )
+      continue
+    }
+    if (!best || similarity > best.similarity) best = { count, title: resultTitle, similarity, linksToDoi }
+  }
+
+  if (!readable) {
     debugLog('Citation debug - Google Scholar result carries no readable title')
     return { count: -1, status: 'transient_error', message: 'Google Scholar result had no readable title' }
   }
-  const similarity = titleSimilarity(searchedTitle, resultTitle)
-  if (similarity < TITLE_MATCH_THRESHOLD) {
-    debugLog(
-      `Citation debug - Google Scholar hit rejected (${similarity.toFixed(2)} < ${TITLE_MATCH_THRESHOLD}): ` +
-        `wanted "${searchedTitle}", got "${resultTitle}"`,
-    )
-    // Authoritative for this title: the top hit is not this work, and
-    // repeating the same query will not change that.
-    return { count: 0, status: 'not_found', message: `Google Scholar returned a different work ("${resultTitle}")` }
+  if (!best) {
+    // Authoritative for this title: no hit is this work, and repeating the
+    // same query will not change that.
+    return { count: 0, status: 'not_found', message: `Google Scholar returned a different work ("${firstTitle}")` }
   }
 
-  debugLog(`Citation debug - Google Scholar citation count: ${count} (title match ${similarity.toFixed(2)})`)
+  const { count, similarity, linksToDoi } = best
+  debugLog(
+    `Citation debug - Google Scholar citation count: ${count} for "${best.title}" ` +
+      `(title match ${similarity.toFixed(2)}${linksToDoi ? `, links to DOI ${doi}` : ''})`,
+  )
   RateLimitManager.handleSuccess(GOOGLE_SCHOLAR_DATABASE)
   return { count, status: 'success' }
 }
@@ -1905,9 +1977,12 @@ function readScholarCount(page: ScholarPage, searchedTitle: string): LookupResul
  * was stored, so automatic runs went on skipping those items for months. The verdicts cannot
  * be told apart from genuine ones, so all of Scholar's go; a genuinely missing
  * item costs one more search.
+ *
+ * Done once more when Scholar began searching by DOI first, which finds items
+ * the title search had stored as missing.
  */
 export function resetScholarIgnoresOnce(): void {
-  if (getPref('scholarIgnoresReset')) return
+  if (getPref('scholarIgnoresReset') && getPref('scholarDoiIgnoresReset')) return
   try {
     const dropped = IgnoredItemsManager.dropDatabase(GOOGLE_SCHOLAR_DATABASE)
     Zotero.debug(`Orbit: dropped ${dropped} stored Google Scholar "not found" verdicts`)
@@ -1917,6 +1992,7 @@ export function resetScholarIgnoresOnce(): void {
     return
   }
   setPref('scholarIgnoresReset', true)
+  setPref('scholarDoiIgnoresReset', true)
 }
 
 // Notifier callback to detect newly added items
