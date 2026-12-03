@@ -28,6 +28,19 @@ All notable changes to Orbit. The format follows
 - **Google Scholar looks past the top hit.** A search now asks for five
   results and takes the one whose title fits best, so the work is found even
   when Scholar ranks a longer title containing it first. Still one request.
+- **Google Scholar no longer takes a review for the work it reviews.** A hit
+  must name one of the item's authors in its byline, unless it links to the
+  item's DOI or Scholar cut the author list short. Physics Today's review of
+  Zangwill's "Modern Electrodynamics", by JS Russ, carries the same title and
+  no citations, and had stored 0 for the book. The title search now runs as a
+  person would type it, title and first author's surname without quotes or
+  Scholar's title and author filters, which let unrelated works through anyway.
+- **Google Scholar finds a work it holds under a shortened title.** A hit
+  whose title is the start of the item's, at least four words long, counts
+  when its byline names one of the item's authors. Scholar lists Colton and
+  Kress's "Inverse Acoustic and Electromagnetic Scattering Theory", cited 8848
+  times, as "Inverse Acoustic and Electromagnetic", and the item was stored as
+  not found.
 
 ## [0.3.3] — 2026-11-21
 

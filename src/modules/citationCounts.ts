@@ -41,9 +41,12 @@ import {
   buildScholarUrl,
   challengeNeedsPerson,
   classifyScholarPage,
+  extractResultAuthors,
   extractResultTitle,
   GOOGLE_SCHOLAR_DATABASE,
+  hitAuthorAgreement,
   hitTitleSimilarity,
+  isCutOffTitle,
   isScholarChallenge,
   parseScholarCount,
   resultLinksToDoi,
@@ -1693,7 +1696,7 @@ class DBInterface {
 
     // A DOI comes first: it does not depend on how the title is written, and
     // Scholar often holds a book without the subtitle or volume label Zotero
-    // has, which a quoted title search then misses. The title search is the
+    // has, which a title search then misses. The title search is the
     // fallback, for items without a DOI and for DOIs Scholar does not find.
     const doi = Helpers.getAllItemIdentifiers(item).find((identifier) => identifier.type === 'doi')?.id
     let doiResult: LookupResult | null = null
@@ -1702,13 +1705,13 @@ class DBInterface {
       // A search that could not finish says nothing about the item, and the
       // title search would meet the same check; retry the item later.
       if (byDoi.kind === 'failed') return byDoi.result
-      doiResult = readScholarCount(byDoi.page, title, doi)
+      doiResult = readScholarCount(byDoi.page, title, authors, doi)
       if (doiResult.status !== 'not_found') return doiResult
       debugLog(`Citation debug - DOI search failed (${doiResult.message}); searching Google Scholar by title`)
     }
 
     const byTitle = await searchScholar(url, run, interactive)
-    const titleResult = byTitle.kind === 'page' ? readScholarCount(byTitle.page, title) : byTitle.result
+    const titleResult = byTitle.kind === 'page' ? readScholarCount(byTitle.page, title, authors) : byTitle.result
     if (doiResult && titleResult.status === 'not_found') {
       return { ...titleResult, message: `By DOI: ${doiResult.message}; by title: ${titleResult.message}` }
     }
@@ -1903,7 +1906,12 @@ async function saveScholarDebugPage(page: ScholarPage, kind: string): Promise<vo
  * notice is a transient failure. Before, every unrecognised page counted as "not
  * found", so Google's interstitial stored that verdict for every item it met.
  */
-function readScholarCount(page: ScholarPage, searchedTitle: string, doi?: string): LookupResult {
+function readScholarCount(
+  page: ScholarPage,
+  searchedTitle: string,
+  authors: readonly string[],
+  doi?: string,
+): LookupResult {
   const kind = classifyScholarPage(page.html, page.url)
   if (kind === 'challenge') {
     RateLimitManager.handleRateLimit(GOOGLE_SCHOLAR_DATABASE)
@@ -1940,10 +1948,30 @@ function readScholarCount(page: ScholarPage, searchedTitle: string, doi?: string
     const linksToDoi = doi !== undefined && resultLinksToDoi(block, doi)
     const hitKind = doi === undefined ? 'title' : linksToDoi ? 'doi-linked' : 'doi-unlinked'
     const similarity = hitTitleSimilarity(searchedTitle, resultTitle, hitKind)
-    if (similarity < TITLE_MATCH_THRESHOLD) {
+    // Scholar sometimes holds a work under the start of its title only. Such a
+    // hit counts when its byline names one of the item's authors outright.
+    const cutOff =
+      similarity < TITLE_MATCH_THRESHOLD &&
+      isCutOffTitle(searchedTitle, resultTitle) &&
+      hitAuthorAgreement(authors, block) === 'match'
+    if (cutOff) {
+      debugLog(
+        `Citation debug - Google Scholar hit holds the start of the title, by one of its authors: "${resultTitle}"`,
+      )
+    }
+    if (similarity < TITLE_MATCH_THRESHOLD && !cutOff) {
       debugLog(
         `Citation debug - Google Scholar hit rejected (${similarity.toFixed(2)} < ${TITLE_MATCH_THRESHOLD}): ` +
           `wanted "${searchedTitle}", got "${resultTitle}"`,
+      )
+      continue
+    }
+    // A link to the DOI names the work; otherwise the byline must name one
+    // of the item's authors, or a review titled like the work passes.
+    if (!linksToDoi && hitAuthorAgreement(authors, block) === 'mismatch') {
+      debugLog(
+        `Citation debug - Google Scholar hit rejected (no author in common): wanted ${authors.join(', ')}, ` +
+          `got "${resultTitle}" by ${extractResultAuthors(block)?.authors ?? '?'}`,
       )
       continue
     }

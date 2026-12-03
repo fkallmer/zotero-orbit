@@ -4,11 +4,14 @@ import { describe, it } from 'node:test'
 import {
   buildScholarDoiUrl,
   buildScholarUrl,
+  extractResultAuthors,
   extractResultLink,
   extractResultTitle,
   hasCitationResults,
   hasRecaptcha,
+  hitAuthorAgreement,
   hitTitleSimilarity,
+  isCutOffTitle,
   parseScholarCount,
   resultLinksToDoi,
   SCHOLAR_RESULTS_PER_PAGE,
@@ -32,26 +35,30 @@ describe('stripTitleMarkup', () => {
 describe('buildScholarUrl', () => {
   const base = { endpoint: 'https://scholar.google.com', title: 'Attention is all you need', authors: [] }
 
-  it('quotes the title so a loose match cannot return a different paper', () => {
+  it('searches the title unquoted, over all fields, the way a person types it', () => {
     const url = new URL(buildScholarUrl(base))
-    assert.equal(url.searchParams.get('q'), '"Attention is all you need"')
-    assert.equal(url.searchParams.get('as_occt'), 'title')
-  })
-
-  it('leaves the title unquoted when fuzzy matching is asked for', () => {
-    const url = new URL(buildScholarUrl({ ...base, fuzzyTitle: true }))
     assert.equal(url.searchParams.get('q'), 'Attention is all you need')
+    assert.equal(url.searchParams.get('as_occt'), null)
+    assert.equal(url.searchParams.get('num'), String(SCHOLAR_RESULTS_PER_PAGE))
   })
 
-  it('joins surnames with + and caps them at five', () => {
-    const authors = ['Vaswani', 'Shazeer', 'Parmar', 'Uszkoreit', 'Jones', 'Gomez', 'Kaiser']
+  it("adds only the first author's surname to the terms", () => {
+    const authors = ['Vaswani', 'Shazeer', 'Parmar']
     const url = new URL(buildScholarUrl({ ...base, authors, matchAuthors: true }))
-    assert.equal(url.searchParams.get('as_sauthors'), 'Vaswani+Shazeer+Parmar+Uszkoreit+Jones')
+    assert.equal(url.searchParams.get('q'), 'Attention is all you need Vaswani')
+    assert.equal(url.searchParams.get('as_sauthors'), null)
   })
 
-  it('omits the author parameter when not requested', () => {
+  it('builds the search for Modern electrodynamics as typed by hand', () => {
+    const url = new URL(
+      buildScholarUrl({ ...base, title: 'Modern electrodynamics', authors: ['Zangwill'], matchAuthors: true }),
+    )
+    assert.equal(url.searchParams.get('q'), 'Modern electrodynamics Zangwill')
+  })
+
+  it('omits the author when not requested', () => {
     const url = new URL(buildScholarUrl({ ...base, authors: ['Vaswani'] }))
-    assert.equal(url.searchParams.get('as_sauthors'), null)
+    assert.equal(url.searchParams.get('q'), 'Attention is all you need')
   })
 
   it('brackets the publication year when a date range is requested', () => {
@@ -74,7 +81,7 @@ describe('buildScholarUrl', () => {
 
   it('escapes a title that would otherwise break the query string', () => {
     const url = new URL(buildScholarUrl({ ...base, title: 'Law & Order: "policy" #3' }))
-    assert.equal(url.searchParams.get('q'), '"Law & Order: "policy" #3"')
+    assert.equal(url.searchParams.get('q'), 'Law & Order: "policy" #3')
   })
 
   it('refuses to search with an empty title', () => {
@@ -366,5 +373,126 @@ describe('titleSimilarity', () => {
 
   it('scores an empty item title as 0 rather than dividing by zero', () => {
     assert.equal(titleSimilarity('', 'anything'), 0)
+  })
+})
+
+describe('hitAuthorAgreement', () => {
+  // A result block as Scholar marks it up; the byline is `gs_a`.
+  const hit = (title: string, byline: string): string =>
+    `<div class="gs_r gs_or gs_scl"><div class="gs_ri"><h3 class="gs_rt"><a href="#">${title}</a></h3>` +
+    `<div class="gs_a">${byline}</div><div class="gs_fl gs_flb"><a href="#">Cited by 12</a></div></div></div>`
+
+  it("rejects the Physics Today review titled like Zangwill's Modern Electrodynamics", () => {
+    const review = hit('Modern Electrodynamics', 'JS Russ&nbsp;- 2015 - pubs.aip.org')
+    assert.equal(hitAuthorAgreement(['Zangwill'], review), 'mismatch')
+  })
+
+  it('accepts the work when its author is in the byline, linked or not', () => {
+    assert.equal(
+      hitAuthorAgreement(['Zangwill'], hit('Modern electrodynamics', 'A Zangwill - 2013 - books.google.com')),
+      'match',
+    )
+    const linked = hit('Modern electrodynamics', '<a href="/citations?user=x">A Zangwill</a> - 2013 - Cambridge')
+    assert.equal(hitAuthorAgreement(['Zangwill'], linked), 'match')
+  })
+
+  it("takes any of the item's authors, not only the first", () => {
+    const byline = 'P Russer, M Mongiardo - 2013 - books.google.com'
+    assert.equal(hitAuthorAgreement(['Felsen', 'Mongiardo'], hit('Fields, networks', byline)), 'match')
+  })
+
+  it('matches whole surnames only: Russ is not Russer', () => {
+    const byline = 'P Russer, M Mongiardo - 2013 - books.google.com'
+    assert.equal(hitAuthorAgreement(['Russ'], hit('Fields, networks', byline)), 'mismatch')
+  })
+
+  it('treats umlauts spelled out or dropped as the same surname', () => {
+    assert.equal(hitAuthorAgreement(['Bärwolff'], hit('Numerik', 'G Baerwolff - 2020 - Springer')), 'match')
+    assert.equal(hitAuthorAgreement(['Bärwolff'], hit('Numerik', 'G Barwolff - 2020 - Springer')), 'match')
+    assert.equal(hitAuthorAgreement(['Gräßler'], hit('Systems Engineering', 'I Grässler - 2022 - Springer')), 'match')
+  })
+
+  it('finds a multi-word surname by its last word', () => {
+    assert.equal(hitAuthorAgreement(['Von Wahl'], hit('Numerische Mathematik', 'T Richter, H Wahl - 2024')), 'match')
+  })
+
+  it('does not reject when the byline is cut short, missing, or the item has no authors', () => {
+    const cut = hit(
+      'Attention is all you need',
+      'A Vaswani, N Shazeer, N Parmar&hellip; - 2017 - proceedings.neurips.cc',
+    )
+    assert.equal(hitAuthorAgreement(['Kaiser'], cut), 'unknown')
+    const bare = '<div class="gs_r gs_or gs_scl"><h3 class="gs_rt">Modern Electrodynamics</h3></div>'
+    assert.equal(hitAuthorAgreement(['Zangwill'], bare), 'unknown')
+    assert.equal(hitAuthorAgreement([], hit('Modern Electrodynamics', 'JS Russ - 2015 - pubs.aip.org')), 'unknown')
+  })
+
+  it('does not reject a byline that has no author part', () => {
+    assert.equal(
+      hitAuthorAgreement(['Zangwill'], hit('Modern electrodynamics', '2013 - Cambridge University Press')),
+      'unknown',
+    )
+    assert.equal(
+      hitAuthorAgreement(['Zangwill'], hit('Modern electrodynamics', 'Physics Today, 2015 - pubs.aip.org')),
+      'unknown',
+    )
+  })
+
+  it("rejects both reviews of Zangwill's book on the recorded results page", async () => {
+    const { readFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const html = readFileSync(
+      join(import.meta.dirname, 'fixtures', 'scholar', 'results-modern-electrodynamics.html'),
+      'utf8',
+    )
+    const titled = splitScholarResults(html).filter(
+      (block) =>
+        hitTitleSimilarity('Modern electrodynamics', extractResultTitle(block) ?? '', 'title') >= TITLE_MATCH_THRESHOLD,
+    )
+    // Russ's review and Peters's review both start with the book's title.
+    assert.deepEqual(
+      titled.map((block) => extractResultAuthors(block)?.authors),
+      ['JS Russ', 'T Peters'],
+    )
+    for (const block of titled) assert.equal(hitAuthorAgreement(['Zangwill'], block), 'mismatch')
+  })
+
+  it("rejects the Stahlbau review of Papula's textbook in the recorded fixture", async () => {
+    const { readFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const html = readFileSync(join(import.meta.dirname, 'fixtures', 'scholar', 'results-citation-only.html'), 'utf8')
+    const [first] = splitScholarResults(html)
+    assert.equal(extractResultAuthors(first)?.authors, 'KE Kurrer')
+    assert.equal(hitAuthorAgreement(['Papula'], first), 'mismatch')
+  })
+})
+
+describe('isCutOffTitle', () => {
+  const item = 'Inverse Acoustic and Electromagnetic Scattering Theory'
+
+  it("takes Scholar's shortened record of Colton and Kress's book for the start of its title", () => {
+    assert.equal(isCutOffTitle(item, 'Inverse Acoustic and Electromagnetic'), true)
+    assert.ok(hitTitleSimilarity(item, 'Inverse Acoustic and Electromagnetic', 'title') < TITLE_MATCH_THRESHOLD)
+  })
+
+  it('needs at least four words, in the same order, and fewer than the item has', () => {
+    assert.equal(isCutOffTitle(item, 'Inverse Acoustic and'), false)
+    assert.equal(isCutOffTitle(item, 'Acoustic and Electromagnetic Scattering'), false)
+    assert.equal(isCutOffTitle(item, 'Inverse Electromagnetic and Acoustic'), false)
+    assert.equal(isCutOffTitle(item, item), false)
+  })
+
+  it('leaves the cut-off record by Colton apart from the review by Sleeman, which only the byline tells', () => {
+    const hit = (title: string, byline: string): string =>
+      `<div class="gs_r gs_or gs_scl"><div class="gs_ri"><h3 class="gs_rt"><a href="#">${title}</a></h3>` +
+      `<div class="gs_a">${byline}</div><div class="gs_fl gs_flb"><a href="#">Cited by 8848</a></div></div></div>`
+    const book = hit('Inverse Acoustic and Electromagnetic', 'D Colton - Inside out, 2003 - books.google.com')
+    assert.equal(hitAuthorAgreement(['Colton', 'Kress'], book), 'match')
+    const review = hit(
+      'Inverse acoustic and electromagnetic scattering theory (d. colton and r. kress)',
+      'BD Sleeman - SIAM Review, 1994 - SIAM',
+    )
+    assert.equal(hitTitleSimilarity(item, extractResultTitle(review) ?? '', 'title'), 1)
+    assert.equal(hitAuthorAgreement(['Colton', 'Kress'], review), 'mismatch')
   })
 })
