@@ -4,6 +4,19 @@ All notable changes to Orbit. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) as far as a 0.x plugin can.
 
+## [Unreleased]
+
+### Added
+
+- **Co-citation in the paper graph.** Up to ten works that at least three of
+  the papers citing this one also cite appear as **Cited alongside**:
+  purple marks joined to the seed by a dashed line without an arrow, since
+  neither cites the other. The card says how many of the citing works read
+  cite both; up to the 200 most-cited citing works are read. This also gives a
+  paper without a reference list in OpenAlex its neighbours, e.g.
+  10.1068/htec302. The legend entry is a filter like the others and is left
+  out when nothing was found. Two extra OpenAlex requests per graph, cached.
+
 ## [0.3.4] — 2026-12-03
 
 ### Changed
@@ -241,6 +254,7 @@ First release under the Orbit name, forked from
 - A citation graph tab for one paper: what it cites and what cites it, with
   selectable axes and the citations among its neighbours.
 
+[Unreleased]: https://github.com/fkallmer/zotero-orbit/compare/v0.3.4...HEAD
 [0.3.4]: https://github.com/fkallmer/zotero-orbit/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/fkallmer/zotero-orbit/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/fkallmer/zotero-orbit/compare/v0.3.1...v0.3.2

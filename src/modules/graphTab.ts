@@ -18,6 +18,7 @@ import { readCache } from '../utils/recordCache'
 import { toS2PaperRefs } from '../utils/s2Identifiers'
 
 import { Helpers } from './citationCounts'
+import { pickCoCited } from './coCitation.core.ts'
 import {
   centroid,
   clusterEntries,
@@ -60,7 +61,13 @@ import { exportActions } from './networkExport'
 import { connectedPapersUrl, openAlexCitesUrl } from './networkExport.core'
 import { describeOpenAlexBudget, latestOpenAlexBudget } from './openAlexBudget.core'
 import { hasOpenAlexApiKey } from './openAlexClient.core'
-import { fetchCitingWorks, fetchGraphLinks, fetchReferences, fetchScholarlyRecord } from './openAlexEnrichment'
+import {
+  fetchCitingWorks,
+  fetchCoCited,
+  fetchGraphLinks,
+  fetchReferences,
+  fetchScholarlyRecord,
+} from './openAlexEnrichment'
 import { s2DetailsCacheKey } from './s2Details'
 
 import type { FluentMessageId } from '../../typings/i10n'
@@ -210,7 +217,7 @@ function renderPlaceholder(doc: Document, container: Element, seed: GraphSeed, n
  * moves on a timer while the work takes as long as it takes is a decoration;
  * this one is only ever behind or exactly right, never ahead.
  */
-export const LOAD_STEPS = ['record', 'references', 'citing', 'library', 'links'] as const
+export const LOAD_STEPS = ['record', 'references', 'citing', 'cocited', 'library', 'links'] as const
 
 export type LoadStep = (typeof LOAD_STEPS)[number]
 
@@ -218,6 +225,7 @@ const STEP_LABEL: Record<LoadStep, FluentMessageId> = {
   record: 'graph-step-record',
   references: 'graph-step-references',
   citing: 'graph-step-citing',
+  cocited: 'graph-step-cocited',
   library: 'graph-step-library',
   links: 'graph-step-links',
 }
@@ -822,6 +830,7 @@ function themeFor(win: Window): GraphTheme {
         seed: '#e66767',
         reference: '#3987e5',
         citing: '#199e70',
+        cocited: '#a87de8',
         muted: '#c3c2b7',
         surface: '#1a1a19',
         clusters: CLUSTER_PALETTE,
@@ -830,6 +839,9 @@ function themeFor(win: Window): GraphTheme {
         seed: '#e34948',
         reference: '#2a78d6',
         citing: '#1baf7a',
+        // 4.7:1 on white, 5.6:1 (dark) on the dark surface: a fourth hue far
+        // enough from the reference blue to tell apart beside it.
+        cocited: '#8b5cc8',
         muted: '#5c5c5c',
         surface: '#ffffff',
         clusters: CLUSTER_PALETTE,
@@ -884,6 +896,16 @@ async function collectNodes(
   const citing = await fetchCitingWorks(record, { force })
   onStep('citing')
 
+  // An addition, like the paths: a failure here costs the co-cited marks and
+  // nothing else.
+  let coCitation: Awaited<ReturnType<typeof fetchCoCited>> = null
+  try {
+    coCitation = await fetchCoCited(record, { force })
+  } catch (err) {
+    Zotero.debug(`Orbit: co-citation unavailable: ${String(err)}`)
+  }
+  onStep('cocited')
+
   // One pass over the library rather than a search per work; the scan is
   // memoised and dropped when items change. See libraryIndex.
   const matcher = await getLibraryMatcher(libraryID)
@@ -904,6 +926,7 @@ async function collectNodes(
       pmid?: string | null
       authors?: readonly string[] | null
       s2PaperId?: string | null
+      coCited?: { shared: number; sampled: number }
     } = {},
   ): void => {
     const key = (doi ?? title ?? '').toLowerCase()
@@ -936,6 +959,7 @@ async function collectNodes(
     }
     if (match) node.match = match.confidence
     if (other.s2PaperId) node.s2PaperId = other.s2PaperId
+    if (other.coCited) node.coCited = other.coCited
     nodes.push(node)
   }
 
@@ -962,6 +986,16 @@ async function collectNodes(
       arxiv: cite.arxiv,
       pmid: cite.pmid,
       authors: cite.authors,
+    })
+  }
+  // Last, so a work already drawn as a reference or a citation keeps that
+  // role; the candidates run past the limit so such a duplicate does not cost
+  // a slot. Few on purpose: these are pointers beside the graph, not a third
+  // cloud of the same size. See pickCoCited.
+  for (const work of pickCoCited(coCitation?.works ?? [], nodes)) {
+    push(work.title, work.doi, work.year, work.citedByCount, 'cocited', work.author, work.referenceCount, {
+      authors: work.authors,
+      coCited: { shared: work.shared, sampled: coCitation?.sampled ?? 0 },
     })
   }
   return nodes
@@ -1041,15 +1075,23 @@ export type LibraryFilter = 'all' | 'only' | 'missing'
 
 export const LIBRARY_FILTERS: readonly LibraryFilter[] = ['all', 'only', 'missing']
 
-/** The three switches the legend offers. */
-export type FilterKey = 'reference' | 'citing' | 'library'
+/** The switches the legend offers. */
+export type FilterKey = 'reference' | 'citing' | 'cocited' | 'library'
 
 /** Which groups are drawn. The seed is not a group and is always drawn. */
 export interface GraphFilters {
   reference: boolean
   citing: boolean
+  cocited: boolean
   library: LibraryFilter
 }
+
+/** Where each group switch is remembered. */
+const FILTER_PREF = {
+  reference: 'graphShowReferences',
+  citing: 'graphShowCitations',
+  cocited: 'graphShowCoCited',
+} as const
 
 export function keepNode(node: GraphNode, filters: GraphFilters): boolean {
   // The seed is what the graph is of. A view of a work without the work is
@@ -1057,6 +1099,7 @@ export function keepNode(node: GraphNode, filters: GraphFilters): boolean {
   if (node.role === 'seed') return true
   if (node.role === 'reference' && !filters.reference) return false
   if (node.role === 'citing' && !filters.citing) return false
+  if (node.role === 'cocited' && !filters.cocited) return false
   if (filters.library === 'only' && node.itemID === null) return false
   if (filters.library === 'missing' && node.itemID !== null) return false
   return true
@@ -1112,12 +1155,21 @@ function renderLegend(
     ['seed', theme.seed, getString('graph-legend-seed')],
     ['reference', theme.reference, getString('graph-legend-reference')],
     ['citing', theme.citing, getString('graph-legend-citing')],
+    ['cocited', theme.cocited, getString('graph-legend-cocited')],
   ]
   for (const [role, color, label] of entries) {
+    const count = nodes.filter((node) => node.role === role).length
+    // Co-citation finds nothing for most young or rarely cited papers; an
+    // entry reading "(0)" there would be a switch for nothing.
+    if (role === 'cocited' && count === 0) continue
     const dot = el(doc, 'span')
     dot.style.cssText = `width:9px;height:9px;border-radius:50%;background:${color};flex:none`
-    const which: FilterKey | null = role === 'seed' ? null : role === 'reference' ? 'reference' : 'citing'
-    legend.append(row(dot, label, nodes.filter((node) => node.role === role).length, which))
+    const which: FilterKey | null = role === 'seed' ? null : role
+    const entry = row(dot, label, count, which)
+    // "Cited alongside" is not a term anyone arrives knowing; the entry says
+    // what earns a work its place.
+    if (role === 'cocited') entry.title = getString('graph-legend-cocited-hint')
+    legend.append(entry)
   }
 
   // The fourth entry is a ring rather than a dot, because that is what the
@@ -1361,6 +1413,7 @@ const ROLE_LABEL: Record<GraphNode['role'], FluentMessageId> = {
   seed: 'graph-role-seed',
   reference: 'graph-role-reference',
   citing: 'graph-role-citing',
+  cocited: 'graph-role-cocited',
 }
 
 /**
@@ -1411,6 +1464,9 @@ function nodeFacts(node: GraphNode, network: boolean): string[] {
     node.year === null ? null : String(node.year),
     node.citedByCount === null ? null : getString('graph-card-citations', { args: { count: node.citedByCount } }),
     node.referenceCount === null ? null : getString('graph-card-references', { args: { count: node.referenceCount } }),
+    node.coCited
+      ? getString('graph-card-cocited', { args: { shared: node.coCited.shared, sampled: node.coCited.sampled } })
+      : null,
     heldLabel(node),
     network && node.hollow ? getString('network-legend-gaps') : null,
   ].filter((part): part is string => Boolean(part))
@@ -1850,6 +1906,7 @@ export function renderGraph(
   const filters: GraphFilters = {
     reference: getPref('graphShowReferences') !== false,
     citing: getPref('graphShowCitations') !== false,
+    cocited: getPref('graphShowCoCited') !== false,
     library: (LIBRARY_FILTERS as readonly string[]).includes(stored) ? (stored as LibraryFilter) : 'all',
   }
 
@@ -1890,7 +1947,7 @@ export function renderGraph(
             setPref('graphLibraryFilter', filters.library)
           } else {
             filters[which] = !filters[which]
-            setPref(which === 'reference' ? 'graphShowReferences' : 'graphShowCitations', filters[which])
+            setPref(FILTER_PREF[which], filters[which])
           }
           paintLegend()
           draw()
