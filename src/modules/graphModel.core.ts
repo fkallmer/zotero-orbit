@@ -19,7 +19,14 @@
 
 import type { MatchConfidence } from './collectionTypes'
 
-export type GraphRole = 'seed' | 'reference' | 'citing'
+/**
+ * Why a work is on the plot.
+ *
+ * `cocited` is neither cited by the seed nor citing it: it is cited together
+ * with the seed by the same later works. Its line to the seed is dashed and
+ * has no head, because there is no citation between the two to point along.
+ */
+export type GraphRole = 'seed' | 'reference' | 'citing' | 'cocited'
 
 /**
  * What the plot is of.
@@ -85,6 +92,12 @@ export interface GraphNode {
    * hollow mark is drawn as before.
    */
   gapRank?: number | null
+  /**
+   * For a `cocited` work: how many of the citing works read cite both it and
+   * the seed, and how many were read. The card says "cited together with this
+   * work by 7 of 33", so the denominator is the sample, not every citation.
+   */
+  coCited?: { shared: number; sampled: number }
 }
 
 /** Gaps drawn heavy with their number, and gaps drawn heavier than the rest. */
@@ -929,6 +942,7 @@ export interface GraphTheme {
   seed: string
   reference: string
   citing: string
+  cocited: string
   muted: string
   /** The tab background, for the ring that separates overlapping marks. */
   surface: string
@@ -1010,7 +1024,16 @@ export function edgeEnds(
 }
 
 function colorFor(role: GraphRole, theme: GraphTheme): string {
-  return role === 'seed' ? theme.seed : role === 'reference' ? theme.reference : theme.citing
+  switch (role) {
+    case 'seed':
+      return theme.seed
+    case 'reference':
+      return theme.reference
+    case 'citing':
+      return theme.citing
+    case 'cocited':
+      return theme.cocited
+  }
 }
 
 /**
@@ -1126,6 +1149,20 @@ export function renderGraphSvg(layout: GraphLayout, theme: GraphTheme, text?: Gr
           const from = node.role === 'reference' ? seed : node
           const to = node.role === 'reference' ? node : seed
           const ends = edgeEnds(from, to, FITTED(layout.width, layout.height))
+          // Co-cited: joined, but neither cites the other, so no head and a
+          // dash that reads as "related" rather than "cites". The tab swaps
+          // heads only where an edge names one.
+          if (node.role === 'cocited') {
+            return (
+              `<line data-edge="1" data-key="${escapeXml(node.key)}" data-cocited="1" x1="${ends.x1.toFixed(1)}" ` +
+              `y1="${ends.y1.toFixed(1)}" ` +
+              `x2="${ends.x2.toFixed(1)}" y2="${ends.y2.toFixed(1)}" ` +
+              `data-from="${from.x.toFixed(1)},${from.y.toFixed(1)}" data-to="${to.x.toFixed(1)},${to.y.toFixed(1)}" ` +
+              `data-gaps="${(from.radius + 2).toFixed(1)},${(to.radius + 7).toFixed(1)}" ` +
+              `stroke="${theme.cocited}" stroke-width="1.2" stroke-dasharray="4 3" ` +
+              `opacity="${ends.hidden ? 0 : 0.4}"/>`
+            )
+          }
           // The centres and the two gaps travel with the line, because zoom
           // moves the ends without changing how far the head sits off a mark:
           // the marks keep their size, so the gaps are screen distances now.

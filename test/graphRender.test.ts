@@ -182,6 +182,17 @@ describe('the tab as the reader sees it', () => {
     assert.ok(text.includes('ref'), 'the card did not appear')
   })
 
+  it('says on the card how often a co-cited work was cited together with this one', () => {
+    const { container } = render([
+      ...nodes,
+      makeNode({ key: 'beside', role: 'cocited', year: 2001, coCited: { shared: 4, sampled: 33 } }),
+    ])
+    fire(container.querySelector('circle[data-key="beside"]'), 'click', { clientX: 120, clientY: 90 })
+    const text = container.textContent ?? ''
+    assert.ok(text.includes('graph-card-cocited'), 'the card does not give the count')
+    assert.ok(text.includes('graph-role-cocited'), 'the card does not name the role')
+  })
+
   it('closes the card again on Escape', () => {
     const { container } = render(nodes)
     const before = container.querySelectorAll('div').length
@@ -565,6 +576,28 @@ describe('the tab as the reader sees it', () => {
       assert.ok(text().includes('(3)'), `three are not filed: ${text()}`)
     })
 
+    it('offers no co-citation switch when nothing was found to be cited alongside', () => {
+      // Most young papers have no co-cited works; "(0)" would be a switch for
+      // nothing.
+      const { container } = render(filtered)
+      assert.equal(container.querySelector('[data-filter="cocited"]'), null)
+    })
+
+    it('takes the co-cited works out and puts them back', () => {
+      const withCoCited = [
+        ...filtered,
+        makeNode({ key: 'beside', role: 'cocited', year: 2001, coCited: { shared: 4, sampled: 33 } }),
+      ]
+      const { container } = render(withCoCited)
+      const text = container.querySelector('[data-filter="cocited"]')?.textContent ?? ''
+      assert.ok(text.includes('(1)'), `one co-cited work: ${text}`)
+      click(container, 'cocited')
+      assert.ok(!keys(container).includes('beside'))
+      assert.ok(keys(container).includes('ref'), 'the wrong group went out')
+      click(container, 'cocited')
+      assert.ok(keys(container).includes('beside'))
+    })
+
     it('puts the group back on a second click', () => {
       const { container } = render(filtered)
       click(container, 'citing')
@@ -594,7 +627,7 @@ describe('the tab as the reader sees it', () => {
       // right, never ahead of the work.
       assert.deepEqual(
         LOAD_STEPS.map((step: any, index: number) => widthAfter(index + 1, step)),
-        ['20%', '40%', '60%', '80%', '100%'],
+        ['17%', '33%', '50%', '67%', '83%', '100%'],
       )
     })
 

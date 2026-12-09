@@ -141,6 +141,10 @@ Right-click an item → **Citation graph**.
   a letter.
 - **Arrows run from the citing work to the cited one**, so the direction of
   influence is drawn rather than inferred.
+- **Cited alongside** (purple, dashed line, no arrow) are up to ten works that
+  at least three of the papers citing this one also cite — co-citation.
+  It also finds neighbours for a paper whose reference list OpenAlex lacks.
+  The card says how often, e.g. "by 7 of 33 citing works".
 - **A ring** means the work is already in your library; a dashed ring, probably.
   The legend doubles as a filter.
 - **Pointing at a mark** spells out its title and lights the paths between it

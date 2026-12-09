@@ -25,6 +25,7 @@ declare namespace _ZoteroTypes {
       "graphAxisY": string;
       "graphShowReferences": boolean;
       "graphShowCitations": boolean;
+      "graphShowCoCited": boolean;
       "graphLibraryFilter": string;
       "graphHighlightHops": number;
       "graphLinkDirection": string;

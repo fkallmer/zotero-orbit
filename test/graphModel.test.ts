@@ -19,6 +19,7 @@ const theme = {
   seed: '#e34948',
   reference: '#2a78d6',
   citing: '#1baf7a',
+  cocited: '#8b5cc8',
   muted: '#5c5c5c',
   surface: '#ffffff',
 }
@@ -173,6 +174,25 @@ describe('renderGraphSvg', () => {
     // shows two clusters and leaves the direction to be guessed.
     assert.ok(svg.includes('marker-end="url(#orbit-graph-arrow-ref)"'))
     assert.ok(svg.includes('marker-end="url(#orbit-graph-arrow-cite)"'))
+  })
+
+  it('joins a co-cited work to the seed with a dashed line and no head', () => {
+    // Neither cites the other; a head would state a citation that does not
+    // exist.
+    const withCoCited = buildGraphLayout(
+      [
+        node({ key: 'seed', role: 'seed', year: 2010, citedByCount: 30 }),
+        node({ key: 'beside', role: 'cocited', year: 2000, citedByCount: 300 }),
+      ],
+      options,
+    )
+    const svg = renderGraphSvg(withCoCited, theme)
+    const line = svg.match(/<line data-edge="1" data-key="beside"[^>]*>/)?.[0] ?? ''
+    assert.ok(line, 'no edge to the co-cited work')
+    assert.ok(line.includes('stroke-dasharray'), 'the edge is not dashed')
+    assert.ok(line.includes(`stroke="${theme.cocited}"`), 'the edge is not in the co-cited hue')
+    assert.ok(!line.includes('marker-end') && !line.includes('data-arrow'), 'the edge carries a head')
+    assert.deepEqual(xmlErrors(svg), [])
   })
 
   it('never prints undefined for a field a caller left out', () => {
