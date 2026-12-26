@@ -187,7 +187,13 @@ async function startup({ id, version, resourceURI, rootURI }, reason) {
   installRuntimeBridge(ctx)
   ctx._globalThis = ctx
 
-  Services.scriptloader.loadSubScript(`${rootURI}/content/scripts/__addonRef__.js`, ctx)
+  // Zotero 11 (Firefox 153) refuses jar:file: and file: URIs in the script
+  // loader unless the caller opts in; Zotero only lets plain loadSubScript
+  // through for now.
+  Services.scriptloader.loadSubScriptWithOptions(`${rootURI}/content/scripts/__addonRef__.js`, {
+    target: ctx,
+    allowUnsafeURL: true,
+  })
   await Zotero.__addonInstance__.hooks.onStartup()
 }
 

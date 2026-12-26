@@ -4,6 +4,29 @@ All notable changes to Orbit. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/) as far as a 0.x plugin can.
 
+## [Unreleased]
+
+### Changed
+
+- **Orbit runs on Zotero 11, and only there.** Zotero 10 stays on 0.3.4.
+  Zotero 11 uses Firefox 153 as its base and can have several main windows,
+  each with library tabs of its own.
+
+### Fixed
+
+- **Menus act on the window they were opened in.** With several Zotero
+  windows open, "Update Citation Tallies", "Update field-weighted impact" and
+  "Citation graph" used whichever window had been used last, not the one the
+  menu belonged to.
+  Opening an item from the item pane or a graph now selects it in the same
+  window.
+- **"Citation graph" on a collection graphs the collection that was
+  right-clicked.** Zotero 11 no longer selects a collection on right-click,
+  so the menu would have graphed the selected one. The entry is hidden on rows
+  that are not collections.
+- **Item menu entries are hidden when nothing they can work on is
+  selected.** They were meant to be, but the check never took effect.
+
 ## [0.3.4] — 2026-12-03
 
 ### Changed

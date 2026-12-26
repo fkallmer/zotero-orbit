@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://www.zotero.org/"><img src="https://img.shields.io/badge/Zotero-10-CC2936?logo=zotero&logoColor=CC2936" alt="Zotero 10" /></a>
+  <a href="https://www.zotero.org/"><img src="https://img.shields.io/badge/Zotero-11-CC2936?logo=zotero&logoColor=CC2936" alt="Zotero 11" /></a>
   <a href="https://github.com/fkallmer/zotero-orbit/releases/latest"><img src="https://img.shields.io/github/v/release/fkallmer/zotero-orbit" alt="Latest release" /></a>
   <a href="https://www.gnu.org/licenses/agpl-3.0"><img src="https://img.shields.io/badge/License-AGPL%203.0-brightgreen.svg" alt="License: AGPL-3.0" /></a>
   <a href="https://opensource.org/licenses/MPL-2.0"><img src="https://img.shields.io/badge/Scholar%20client-MPL%202.0-brightgreen.svg" alt="Google Scholar client: MPL-2.0" /></a>
@@ -216,7 +216,8 @@ From the graph's export menu:
 
 | Zotero  | Orbit                                                                                                                    |
 | ------- | ------------------------------------------------------------------------------------------------------------------------ |
-| 10      | [latest release](https://github.com/fkallmer/zotero-orbit/releases/latest)                                               |
+| 11      | [latest release](https://github.com/fkallmer/zotero-orbit/releases/latest)                                               |
+| 10      | [0.3.4](https://github.com/fkallmer/zotero-orbit/releases/tag/v0.3.4)                                                    |
 | 7, 8, 9 | not supported — use [Citation Tally](https://github.com/daeh/zotero-citation-tally/releases), which Orbit is forked from |
 
 1. Download `orbit.xpi` from the [latest release](https://github.com/fkallmer/zotero-orbit/releases/latest).

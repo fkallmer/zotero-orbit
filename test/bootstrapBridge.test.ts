@@ -114,9 +114,11 @@ function createHarness(options: HarnessOptions = {}) {
   const servicesTarget: Record<string, any> = {
     io: { newURI: (uri: string) => ({ spec: uri }) },
     scriptloader: {
-      loadSubScript: (_uri: string, scope: Record<string, any>) => {
+      // Zotero 11 refuses jar:file: URIs to a load without allowUnsafeURL.
+      loadSubScriptWithOptions: (_uri: string, options: { target: Record<string, any>; allowUnsafeURL?: boolean }) => {
+        assert.equal(options.allowUnsafeURL, true, 'the bundle load must opt in to jar:file: URIs')
         counters.loadSubScript++
-        capturedCtxs.push(scope)
+        capturedCtxs.push(options.target)
         // The bundle installs the addon instance; the startup hook call needs it.
         zotero.__addonInstance__ = { hooks }
       },

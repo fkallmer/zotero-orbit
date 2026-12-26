@@ -2364,6 +2364,7 @@ class BasicRegistrar {
     void Zotero.PreferencePanes.register({
       pluginID: addon.data.config.addonID,
       src: rootURI + 'content/preferences.xhtml',
+      scripts: [rootURI + 'content/preferences.js'],
       label: getString('prefs-title'),
       image: `chrome://${addon.data.config.addonRef}/content/icons/favicon.png`,
     })
@@ -2600,18 +2601,13 @@ class UIRegistrar {
           menuType: 'menuitem',
           l10nID: getLocaleID('menuitem-update-citation-tallies'),
           icon: 'chrome://zotero/skin/toolbar-advanced-search.png',
-          onShowing: () => {
-            try {
-              const zoteroPane = Zotero.getActiveZoteroPane()
-              if (!zoteroPane) return false
-              const selectedItems = zoteroPane.getSelectedItems()
-              if (!selectedItems || selectedItems.length === 0) return false
-              return selectedItems.some((item) => item.isRegularItem())
-            } catch {
-              return false
-            }
+          // The items come from the menu's own library view: Zotero 11 can
+          // have several, and the active pane may belong to another window.
+          // A return value is ignored, so visibility goes through the context.
+          onShowing: (_event, context) => {
+            context.setVisible((context.items ?? []).some((item) => item.isRegularItem()))
           },
-          onCommand: () => addon.hooks.onDialogEvents('updateCitationCounts'),
+          onCommand: (_event, context) => addon.hooks.onDialogEvents('updateCitationCounts', context.items),
         },
       ],
     })
@@ -2640,16 +2636,11 @@ class UX {
   /**
    * Update citation counts for all selected items
    */
-  static updateSelectedItemsCitationCounts() {
+  static updateSelectedItemsCitationCounts(items: readonly Zotero.Item[]) {
     // Surface the runtime-degraded state at action time (no-op in full mode).
     notifySemanticScholarUnavailable()
-
-    // Get selected items. No active pane means nothing is selected.
-    const zoteroPane = Zotero.getActiveZoteroPane()
-    if (!zoteroPane) return
-    const items = zoteroPane.getSelectedItems()
-
-    updateItems(items)
+    if (items.length === 0) return
+    updateItems([...items])
   }
 }
 

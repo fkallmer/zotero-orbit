@@ -106,7 +106,10 @@ export function chooseImportTarget(
   }))
   let preferred: number | null = null
   try {
-    const open = Zotero.getActiveZoteroPane()?.getSelectedCollection()
+    // The window asking, not the active one; getSelectedCollection() is
+    // deprecated in Zotero 11.
+    const pane = (win as Window & { ZoteroPane?: { getSelectedCollections(): Zotero.Collection[] } }).ZoteroPane
+    const open = pane?.getSelectedCollections()[0]
     if (open && open.libraryID === libraryID) preferred = open.id
   } catch {
     // No pane, or nothing selected: the library comes first.
