@@ -140,6 +140,8 @@ function createHarness(options: HarnessOptions = {}) {
     Zotero: zotero,
     APP_SHUTDOWN: 'APP_SHUTDOWN',
     ADDON_DISABLE: 'ADDON_DISABLE',
+    // No Components.utils.now below: Zotero 11 does not have it either.
+    ChromeUtils: { now: () => 123.456 },
     ...options.globals,
   }
   vmGlobal.Components = {
@@ -160,7 +162,6 @@ function createHarness(options: HarnessOptions = {}) {
         importCalls.push([...names])
         options.onImport?.(names, vmGlobal)
       },
-      now: () => 123.456,
     },
   }
 

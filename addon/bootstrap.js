@@ -140,10 +140,11 @@ function installRuntimeBridge(context) {
   context.AbortController = capabilities ? capabilities.AbortController : makeUnavailableStub('AbortController')
   context.DOMException = capabilities ? capabilities.DOMException : makeUnavailableStub('DOMException')
   context.AbortSignal = capabilities ? capabilities.AbortSignal : makeUnavailableSignalStub()
-  // Only `.now()` is consumed by the bundle; Cu.now() is monotonic ms.
+  // Only `.now()` is consumed by the bundle. ChromeUtils.now() is monotonic ms;
+  // Cu.now(), used here before, is gone in Zotero 11 (Firefox 153).
   context.performance = {
     now: function () {
-      return Components.utils.now()
+      return ChromeUtils.now()
     },
   }
   // Realm-independent microtask. A throwing callback shows up as an unhandled
