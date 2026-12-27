@@ -15,6 +15,7 @@
  * so a refresh and a count run cannot together exceed what one of them would.
  */
 
+import { IMPACT_ICON } from '../utils/icons'
 import { getLocaleID, getString } from '../utils/locale'
 import { debugLog } from '../utils/log'
 
@@ -250,7 +251,7 @@ export function registerFwciMenus(): void {
       {
         menuType: 'menuitem',
         l10nID: getLocaleID('menuitem-update-fwci'),
-        icon: 'chrome://zotero/skin/toolbar-advanced-search.png',
+        icon: IMPACT_ICON,
         // Items from the menu's own library view, not the active pane, which
         // in Zotero 11 may be another window's.
         onShowing: (_event, context) => {
@@ -269,6 +270,7 @@ export function registerFwciMenus(): void {
       {
         menuType: 'menuitem',
         l10nID: getLocaleID('menuitem-refresh-fwci-library'),
+        icon: IMPACT_ICON,
         onCommand: () => addon.hooks.onDialogEvents('refreshFwciLibrary'),
       },
     ],

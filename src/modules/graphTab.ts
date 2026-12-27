@@ -11,6 +11,7 @@
  * like, so this is the supported route rather than a workaround.
  */
 
+import { GRAPH_ICON } from '../utils/icons'
 import { getLocaleID, getString } from '../utils/locale'
 import { debugLog } from '../utils/log'
 import { getPref, setPref } from '../utils/prefs'
@@ -87,17 +88,6 @@ import type { S2Details } from './semanticScholarClient.core'
 /** The item pane is a XUL document; so is this. See citationPane. */
 const XHTML_NS = 'http://www.w3.org/1999/xhtml'
 
-/**
- * Every entry in Zotero's context menus is `menuitem-iconic`, a class the menu
- * manager only adds when an icon is given. The first version passed none and
- * the entries rendered as blank clickable rows.
- *
- * The menu manager discards what `onShowing` returns; a menu is hidden through
- * `context.setVisible`. onCommand still checks its seed and does nothing on
- * null.
- */
-const GRAPH_MENU_ICON = 'chrome://zotero/skin/16/universal/related.svg'
-
 /** The `data-item-type` token the tab icon rule keys on. */
 const TAB_ICON_TYPE = 'orbit-graph'
 
@@ -117,7 +107,7 @@ export function installTabIconStyle(win: Window): void {
   style.id = TAB_ICON_STYLE_ID
   style.textContent =
     `.tab-icon[data-item-type="${TAB_ICON_TYPE}"] {` +
-    `  background-image: url("chrome://${addon.data.config.addonRef}/content/icons/pane16.svg");` +
+    `  background-image: url("${GRAPH_ICON}");` +
     `  -moz-context-properties: fill, fill-opacity;` +
     `  fill: currentColor;` +
     `}`
@@ -745,7 +735,7 @@ export function registerGraphMenus(): void {
       {
         menuType: 'menuitem',
         l10nID: getLocaleID('menuitem-graph-library'),
-        icon: GRAPH_MENU_ICON,
+        icon: GRAPH_ICON,
         onCommand: (event) => {
           // The library open in the window whose menu this is.
           const pane = paneOfEvent(event) as unknown as PaneSelection | null
@@ -779,7 +769,7 @@ export function registerGraphMenus(): void {
       {
         menuType: 'menuitem',
         l10nID: getLocaleID('menuitem-graph-selection'),
-        icon: GRAPH_MENU_ICON,
+        icon: GRAPH_ICON,
         onShowing: (_event, context) => {
           context.setVisible(collectionSeed(rowsOf(context)) !== null)
         },
@@ -801,7 +791,7 @@ export function registerGraphMenus(): void {
       {
         menuType: 'menuitem',
         l10nID: getLocaleID('menuitem-graph-selection'),
-        icon: GRAPH_MENU_ICON,
+        icon: GRAPH_ICON,
         onCommand: (event, context) => {
           const seed = seedFromItems(context.items)
           if (seed) openGraphTab(seed, windowOf(event))

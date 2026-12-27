@@ -12,6 +12,7 @@ import {
   withoutOpenAlexLine,
 } from '../utils/extraField'
 import { classifyHttpStatus, classifyThrown, parseCitationCount } from '../utils/httpOutcome'
+import { TALLIES_ICON } from '../utils/icons'
 import {
   encodeIdentifierPath,
   extractArxivId,
@@ -2600,7 +2601,7 @@ class UIRegistrar {
         {
           menuType: 'menuitem',
           l10nID: getLocaleID('menuitem-update-citation-tallies'),
-          icon: 'chrome://zotero/skin/toolbar-advanced-search.png',
+          icon: TALLIES_ICON,
           // The items come from the menu's own library view: Zotero 11 can
           // have several, and the active pane may belong to another window.
           // A return value is ignored, so visibility goes through the context.
@@ -2625,6 +2626,7 @@ class UIRegistrar {
         {
           menuType: 'menuitem',
           l10nID: getLocaleID('menuitem-retally-outdated-citations'),
+          icon: TALLIES_ICON,
           onCommand: () => addon.hooks.onDialogEvents('retallyOutdatedCitations'),
         },
       ],

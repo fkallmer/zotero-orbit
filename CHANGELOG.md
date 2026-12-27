@@ -24,6 +24,9 @@ All notable changes to Orbit. The format follows
   right-clicked.** Zotero 11 no longer selects a collection on right-click,
   so the menu would have graphed the selected one. The entry is hidden on rows
   that are not collections.
+- **Every Orbit menu entry has an icon again.** Two pointed at a file Zotero 11
+  no longer has. Tallies, field-weighted impact and the citation graph now
+  each have one of Orbit's own.
 - **Item menu entries are hidden when nothing they can work on is
   selected.** They were meant to be, but the check never took effect.
 
