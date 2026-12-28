@@ -35,6 +35,7 @@ const theme = {
   seed: '#e34948',
   reference: '#2a78d6',
   citing: '#1baf7a',
+  cocited: '#8b5cc8',
   muted: '#5c5c5c',
   surface: '#ffffff',
 }

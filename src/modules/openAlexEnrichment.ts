@@ -16,7 +16,9 @@ import { debugLog } from '../utils/log'
 import { dropCache, readCache, writeCache } from '../utils/recordCache'
 
 import { lookupFetch, RateLimitManager, requestHeaders } from './citationCounts'
+import { COCITATION_CANDIDATES, COCITATION_SAMPLE, joinRanked, rankCoCited } from './coCitation.core.ts'
 import {
+  buildCitingBibliographiesUrl,
   buildCitingWorksUrl,
   buildSourceUrl,
   buildWorkByIdUrl,
@@ -247,6 +249,57 @@ export async function fetchCitingWorks(
   const resolved = normalizeReferences(json)
   if (resolved.length > 0) writeCache(key, resolved)
   return resolved
+}
+
+/** A work cited together with the seed, and how often. */
+export type CoCitedWork = ResolvedReference & { shared: number }
+
+/** What co-citation found, with the number of citing works it read. */
+export interface CoCitation {
+  /** Citing works read: at most COCITATION_SAMPLE, the most-cited ones. */
+  sampled: number
+  /** Most shared first; up to COCITATION_CANDIDATES, for the caller to cap. */
+  works: CoCitedWork[]
+}
+
+/**
+ * The works most often cited together with this one.
+ *
+ * Two requests: the bibliographies of the most-cited citing works, ids only,
+ * then one lookup for the leading candidates. The seed's own references and
+ * the citing works are left out before ranking, since the graph already draws
+ * them. Null when a request failed -- not cached, so the next open tries
+ * again -- and an empty result when there was simply nothing shared often
+ * enough, which is cached like any other answer.
+ */
+export async function fetchCoCited(
+  record: ScholarlyRecord,
+  options: { force?: boolean } = {},
+): Promise<CoCitation | null> {
+  if (!record.openAlexId) return { sampled: 0, works: [] }
+
+  const key = `cocited:${record.openAlexId.toLowerCase()}`
+  if (options.force) dropCache(key)
+  else {
+    const cached = readCache<CoCitation>(key)
+    if (cached) return cached
+  }
+
+  const page = await fetchJson(buildCitingBibliographiesUrl(record.openAlexId, COCITATION_SAMPLE))
+  if (page === null) return null
+  const citing = normalizeWorkLinks(page)
+  const ranked = rankCoCited(record.openAlexId, citing, record.referencedWorks ?? []).slice(0, COCITATION_CANDIDATES)
+
+  let works: CoCitedWork[] = []
+  if (ranked.length > 0) {
+    const json = await fetchJson(buildWorksByIdUrl(ranked.map((c) => c.openAlexId)))
+    if (json === null) return null
+    works = joinRanked(ranked, normalizeReferences(json))
+  }
+
+  const result: CoCitation = { sampled: citing.length, works }
+  writeCache(key, result)
+  return result
 }
 
 /** One work in the graph citing another work in the same graph. */

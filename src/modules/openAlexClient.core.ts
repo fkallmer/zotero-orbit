@@ -170,6 +170,22 @@ export function buildCitingWorksUrl(openAlexId: string, perPage: number): string
 }
 
 /**
+ * The bibliographies of the works citing a given one, most-cited first.
+ *
+ * For co-citation: what else the citing works cite. Ids only -- a page of two
+ * hundred full records would carry authors and titles for works that are
+ * never drawn, while the few that are get resolved afterwards.
+ */
+export function buildCitingBibliographiesUrl(openAlexId: string, perPage: number): string {
+  const bare = openAlexId.replace(/^https?:\/\/openalex\.org\//i, '')
+  return (
+    `${API_ROOT}/works?filter=cites:${encodeURIComponent(bare)}` +
+    `&select=${encodeURIComponent('id,referenced_works')}&per-page=${perPage}` +
+    `&sort=cited_by_count:desc${mailtoSuffix(activeContact)}`
+  )
+}
+
+/**
  * Just enough to draw the paths between the surrounding works.
  *
  * `referenced_works` is what says that one reference cites another, and it is
