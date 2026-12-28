@@ -1549,9 +1549,9 @@ __metadata:
   linkType: hard
 
 "css-what@npm:^8.0.0":
-  version: 8.0.0
-  resolution: "css-what@npm:8.0.0"
-  checksum: 10c0/11053f3da58abda961bf3ddc9de28a1d84e2e072a7a6873e68bfce7d0796b55800a41e31c0857b632b71d1a3fc42d0dd1d8e96237e52f43d7cfd90510040bdd4
+  version: 8.1.0
+  resolution: "css-what@npm:8.1.0"
+  checksum: 10c0/f80793a21b45e94df6f917b94d952d937b7a3d5ae1eabdf9d1bfaa3b0b41e3d0e4c1c2fd21e367bf96b955d5411eba6169c36cf12f63032b9b112e51f27cf20b
   languageName: node
   linkType: hard
 
@@ -3165,7 +3165,7 @@ __metadata:
     typescript: "npm:^6.0.3"
     typescript-eslint: "npm:^8.75.0"
     zotero-plugin-scaffold: "npm:^0.9.4"
-    zotero-plugin-toolkit: "npm:6.0.0"
+    zotero-plugin-toolkit: "npm:7.0.0"
     zotero-types: "npm:4.1.3"
   languageName: unknown
   linkType: soft
@@ -3196,10 +3196,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"zotero-plugin-toolkit@npm:6.0.0":
-  version: 6.0.0
-  resolution: "zotero-plugin-toolkit@npm:6.0.0"
-  checksum: 10c0/c7db8e95ca70276809d6cf8b79f097f649f2ab641a0df897e5dc6526247f7c8f568f3d7ff89dcaad2b87f09b4fbb1e8c817b98beac819b702ec649be0924d4ce
+"zotero-plugin-toolkit@npm:7.0.0":
+  version: 7.0.0
+  resolution: "zotero-plugin-toolkit@npm:7.0.0"
+  checksum: 10c0/1473a8c2e3a80019309f6523ac5e16c545e34f6dd371caf7f9c00d70afa3808e672c8e5247fb207f3536a1f10e6660df9da622c8e6f974da24e78620460bd0e3
   languageName: node
   linkType: hard
 

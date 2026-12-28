@@ -11,11 +11,13 @@
  * like, so this is the supported route rather than a workaround.
  */
 
+import { GRAPH_ICON } from '../utils/icons'
 import { getLocaleID, getString } from '../utils/locale'
 import { debugLog } from '../utils/log'
 import { getPref, setPref } from '../utils/prefs'
 import { readCache } from '../utils/recordCache'
 import { toS2PaperRefs } from '../utils/s2Identifiers'
+import { paneOf, paneOfEvent, windowOf } from '../utils/window'
 
 import { Helpers } from './citationCounts'
 import {
@@ -86,18 +88,6 @@ import type { S2Details } from './semanticScholarClient.core'
 /** The item pane is a XUL document; so is this. See citationPane. */
 const XHTML_NS = 'http://www.w3.org/1999/xhtml'
 
-/**
- * Every entry in Zotero's context menus is `menuitem-iconic`, a class the menu
- * manager only adds when an icon is given. The first version passed none and
- * the entries rendered as blank clickable rows.
- *
- * `onShowing` is deliberately absent throughout: the menu manager calls it as a
- * hook and discards what it returns, so guarding a menu with it does nothing.
- * The guard lives in onCommand, where seedFromSelection returns null and the
- * command is a no-op.
- */
-const GRAPH_MENU_ICON = 'chrome://zotero/skin/16/universal/related.svg'
-
 /** The `data-item-type` token the tab icon rule keys on. */
 const TAB_ICON_TYPE = 'orbit-graph'
 
@@ -117,7 +107,7 @@ export function installTabIconStyle(win: Window): void {
   style.id = TAB_ICON_STYLE_ID
   style.textContent =
     `.tab-icon[data-item-type="${TAB_ICON_TYPE}"] {` +
-    `  background-image: url("chrome://${addon.data.config.addonRef}/content/icons/pane16.svg");` +
+    `  background-image: url("${GRAPH_ICON}");` +
     `  -moz-context-properties: fill, fill-opacity;` +
     `  fill: currentColor;` +
     `}`
@@ -412,8 +402,12 @@ export function renderSeedChoice(
   ;(frame as HTMLElement).style.opacity = '1'
 }
 
-export function openGraphTab(seed: GraphSeed): void {
-  const win = Zotero.getMainWindow()
+/**
+ * Open the graph for a seed as a tab of `from`, the window the request came
+ * from: Zotero 11 can have several main windows.
+ */
+export function openGraphTab(seed: GraphSeed, from?: Window | null): void {
+  const win = (from as _ZoteroTypes.MainWindow | null | undefined) ?? Zotero.getMainWindow()
   if (!win) return
 
   const tabs = (win as unknown as { Zotero_Tabs?: Zotero_Tabs }).Zotero_Tabs
@@ -689,45 +683,46 @@ async function loadNetwork(
   )
 }
 
-/**
- * The pane's selection methods this module calls. Zotero has them, but
- * zotero-types leaves them to the pane's `any` index signature.
- */
+/** The parts of a collection tree row this module reads. */
+interface CollectionRow {
+  isCollection(): boolean
+  ref: unknown
+}
+
+/** The pane's library selection, which zotero-types leaves to an `any` index signature. */
 interface PaneSelection {
-  getSelectedCollections(): Zotero.Collection[]
-  getSelectedLibraryIDs(): number[]
+  getSelectedLibraryID(): number
 }
 
-/** The selected collection as a network seed, or null when none is selected. */
-export function collectionSeed(): GraphSeed | null {
-  const pane = Zotero.getActiveZoteroPane() as PaneSelection | null
-  const collections = pane?.getSelectedCollections() ?? []
-  if (collections.length === 0) return null
-  return { kind: 'collection', collectionID: collections[0].id, name: collections[0].name }
+/**
+ * The right-clicked collection as a network seed, or null for any other row.
+ * Zotero 11 no longer selects a collection on right-click, so the menu's own
+ * rows are the only reliable answer; the selection may be another collection.
+ */
+export function collectionSeed(rows: readonly CollectionRow[] | undefined): GraphSeed | null {
+  const row = rows?.length === 1 ? rows[0] : null
+  if (!row?.isCollection()) return null
+  const collection = row.ref as Zotero.Collection
+  return { kind: 'collection', collectionID: collection.id, name: collection.name }
 }
 
-/** The seed for the current selection, or null when there is nothing to graph. */
-export function seedFromSelection(): GraphSeed | null {
-  const pane = Zotero.getActiveZoteroPane()
-  if (!pane) return null
+/** A collection menu's rows. Zotero 11 adds the field; zotero-types 4.1 predates it. */
+function rowsOf(context: object): readonly CollectionRow[] | undefined {
+  return (context as { collectionTreeRows?: readonly CollectionRow[] }).collectionTreeRows
+}
 
-  const items = pane.getSelectedItems().filter((item) => item.isRegularItem())
-  if (items.length > 0) {
-    return {
-      kind: 'items',
-      itemIDs: items.map((item) => item.id),
-      name:
-        items.length === 1
-          ? items[0].getField('title') || getString('graph-seed-untitled')
-          : getString('graph-seed-items', { args: { count: items.length } }),
-    }
+/** The seed for the items a menu was opened on, or null when none can be graphed. */
+export function seedFromItems(selected: readonly Zotero.Item[] | undefined): GraphSeed | null {
+  const items = (selected ?? []).filter((item) => item.isRegularItem())
+  if (items.length === 0) return null
+  return {
+    kind: 'items',
+    itemIDs: items.map((item) => item.id),
+    name:
+      items.length === 1
+        ? items[0].getField('title') || getString('graph-seed-untitled')
+        : getString('graph-seed-items', { args: { count: items.length } }),
   }
-
-  const collections = (pane as unknown as PaneSelection).getSelectedCollections()
-  if (collections.length > 0) {
-    return { kind: 'collection', collectionID: collections[0].id, name: collections[0].name }
-  }
-  return null
 }
 
 export function registerGraphMenus(): void {
@@ -740,18 +735,26 @@ export function registerGraphMenus(): void {
       {
         menuType: 'menuitem',
         l10nID: getLocaleID('menuitem-graph-library'),
-        icon: GRAPH_MENU_ICON,
-        onCommand: () => {
-          const pane = Zotero.getActiveZoteroPane() as PaneSelection | null
-          const libraryIDs = pane?.getSelectedLibraryIDs() ?? []
-          const libraryID = libraryIDs[0] ?? Zotero.Libraries.userLibraryID
+        icon: GRAPH_ICON,
+        onCommand: (event) => {
+          // The library open in the window whose menu this is.
+          const pane = paneOfEvent(event) as unknown as PaneSelection | null
+          let libraryID: number = Zotero.Libraries.userLibraryID
+          try {
+            libraryID = pane?.getSelectedLibraryID() || libraryID
+          } catch {
+            // A window without a library view: the personal library.
+          }
           const library = Zotero.Libraries.get(libraryID)
-          openGraphTab({
-            kind: 'library',
-            libraryID,
-            // Libraries.get returns false, not undefined, for an unknown id.
-            name: library ? library.name : getString('graph-seed-library'),
-          })
+          openGraphTab(
+            {
+              kind: 'library',
+              libraryID,
+              // Libraries.get returns false, not undefined, for an unknown id.
+              name: library ? library.name : getString('graph-seed-library'),
+            },
+            windowOf(event),
+          )
         },
       },
     ],
@@ -766,14 +769,15 @@ export function registerGraphMenus(): void {
       {
         menuType: 'menuitem',
         l10nID: getLocaleID('menuitem-graph-selection'),
-        icon: GRAPH_MENU_ICON,
-        onCommand: () => {
+        icon: GRAPH_ICON,
+        onShowing: (_event, context) => {
+          context.setVisible(collectionSeed(rowsOf(context)) !== null)
+        },
+        onCommand: (event, context) => {
           // The collection that was right-clicked, never the item rows that
-          // happen to be selected inside it: right-clicking an already
-          // selected collection leaves those rows selected, and the item menu
-          // already covers graphing them.
-          const seed = collectionSeed()
-          if (seed) openGraphTab(seed)
+          // happen to be selected inside it: the item menu covers those.
+          const seed = collectionSeed(rowsOf(context))
+          if (seed) openGraphTab(seed, windowOf(event))
         },
       },
     ],
@@ -787,10 +791,10 @@ export function registerGraphMenus(): void {
       {
         menuType: 'menuitem',
         l10nID: getLocaleID('menuitem-graph-selection'),
-        icon: GRAPH_MENU_ICON,
-        onCommand: () => {
-          const seed = seedFromSelection()
-          if (seed) openGraphTab(seed)
+        icon: GRAPH_ICON,
+        onCommand: (event, context) => {
+          const seed = seedFromItems(context.items)
+          if (seed) openGraphTab(seed, windowOf(event))
         },
       },
     ],
@@ -1508,7 +1512,8 @@ function buildMarkCard(
   if (node.itemID !== null) {
     actions.append(
       action(getString('graph-card-item'), () => {
-        void Zotero.getActiveZoteroPane()?.selectItem(node.itemID as number)
+        // In the window this graph is in, not whichever was used last.
+        void paneOf(doc)?.selectItem(node.itemID as number)
       }),
     )
   }
@@ -2196,7 +2201,7 @@ export function renderGraph(
   }
 
   const showItem = (itemID: number): void => {
-    void Zotero.getActiveZoteroPane()?.selectItem(itemID)
+    void paneOf(doc)?.selectItem(itemID)
   }
 
   /** The reader's view and order in the list, kept across its redraws. */
@@ -2269,12 +2274,15 @@ export function renderGraph(
       (from) => {
         // A tab of its own, keyed on the DOI, so the graph it came from stays
         // open behind it.
-        openGraphTab({
-          kind: 'work',
-          doi: from.doi ?? '',
-          name: from.title || getString('graph-card-title'),
-          libraryID: seedLibraryID,
-        })
+        openGraphTab(
+          {
+            kind: 'work',
+            doi: from.doi ?? '',
+            name: from.title || getString('graph-card-title'),
+            libraryID: seedLibraryID,
+          },
+          doc.defaultView,
+        )
       },
       networkMode,
       networkActions(node),

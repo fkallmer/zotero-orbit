@@ -28,7 +28,7 @@ import {
 import { installTabIconStyle, registerGraphMenus, removeTabIconStyle } from './modules/graphTab'
 import { registerLibraryIndexNotifier, unregisterLibraryIndexNotifier } from './modules/libraryIndex'
 import { setOpenAlexApiKey, setOpenAlexContact } from './modules/openAlexClient.core'
-import { registerPrefsScripts, validateApiKeyUI, validateDatabaseOrderUI } from './modules/preferenceScript'
+import { registerPrefsScripts } from './modules/preferenceScript'
 import {
   closeSemanticScholarWarning,
   flushPendingSemanticScholarWarning,
@@ -254,21 +254,15 @@ function onPrefsEvent(type: string, data: { window: Window }) {
     case 'load':
       void registerPrefsScripts(data.window)
       break
-    case 'validateDatabases':
-      validateDatabaseOrderUI(data.window)
-      break
-    case 'validateApiKey':
-      void validateApiKeyUI(data.window)
-      break
     default:
       return
   }
 }
 
-function onDialogEvents(type: string) {
+function onDialogEvents(type: string, items: readonly Zotero.Item[] = []) {
   switch (type) {
     case 'updateCitationCounts':
-      UX.updateSelectedItemsCitationCounts()
+      UX.updateSelectedItemsCitationCounts(items)
       break
     case 'retallyOutdatedCitations':
       // Surface the degraded runtime at action time. Does nothing in full mode.
@@ -278,7 +272,7 @@ function onDialogEvents(type: string) {
     // No degraded-runtime notice on either: the refresh talks to OpenAlex, which
     // needs neither the Semantic Scholar client nor a key.
     case 'updateFwci':
-      void refreshFwciForSelection()
+      void refreshFwciForSelection(items)
       break
     case 'refreshFwciLibrary':
       void refreshFwciForLibrary()

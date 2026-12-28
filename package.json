@@ -1,6 +1,6 @@
 {
   "name": "zotero-orbit",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "private": true,
   "description": "Citation counts, context and a citation graph for Zotero items",
   "author": "Falk-Richard Kallmer",
@@ -42,7 +42,7 @@
   },
   "dependencies": {
     "networkanalysis-ts": "1.0.0",
-    "zotero-plugin-toolkit": "6.0.0"
+    "zotero-plugin-toolkit": "7.0.0"
   },
   "devDependencies": {
     "@stylistic/eslint-plugin": "^6.1.0",

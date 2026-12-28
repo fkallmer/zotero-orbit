@@ -19,6 +19,11 @@ export async function runtimeSelfTest(): Promise<RuntimeSelfTestResult> {
   const provider = _globalThis.__runtimeBridgeReport?.provider ?? 'missing-report'
   const checks: Record<string, boolean> = {}
   try {
+    // Every provider request is paced on this clock, so without it no count is
+    // ever fetched. Zotero 11 dropped the Gecko call it was once built on.
+    const started = performance.now()
+    checks.clock = Number.isFinite(started) && performance.now() >= started
+
     const controller = new AbortController()
     checks.construct = controller.signal.aborted === false
 
