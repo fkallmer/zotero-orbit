@@ -15,6 +15,7 @@
  * so a refresh and a count run cannot together exceed what one of them would.
  */
 
+import { IMPACT_ICON } from '../utils/icons'
 import { getLocaleID, getString } from '../utils/locale'
 import { debugLog } from '../utils/log'
 
@@ -223,12 +224,11 @@ export async function refreshFwciForLibrary(): Promise<void> {
 }
 
 /** The context-menu entry: whatever is selected, asked about regardless of age. */
-export async function refreshFwciForSelection(): Promise<void> {
-  const pane = Zotero.getActiveZoteroPane()
-  if (!pane) return
+export async function refreshFwciForSelection(items: readonly Zotero.Item[]): Promise<void> {
+  if (items.length === 0) return
   // Force: someone who picked these items and asked for a refresh means these
   // items, not the subset a cutoff considers due.
-  await refreshFwciForItems(pane.getSelectedItems(), { force: true })
+  await refreshFwciForItems(items, { force: true })
 }
 
 /**
@@ -251,19 +251,13 @@ export function registerFwciMenus(): void {
       {
         menuType: 'menuitem',
         l10nID: getLocaleID('menuitem-update-fwci'),
-        icon: 'chrome://zotero/skin/toolbar-advanced-search.png',
-        onShowing: () => {
-          try {
-            const pane = Zotero.getActiveZoteroPane()
-            if (!pane) return false
-            const selected = pane.getSelectedItems()
-            if (!selected || selected.length === 0) return false
-            return selected.some((item) => item.isRegularItem())
-          } catch {
-            return false
-          }
+        icon: IMPACT_ICON,
+        // Items from the menu's own library view, not the active pane, which
+        // in Zotero 11 may be another window's.
+        onShowing: (_event, context) => {
+          context.setVisible((context.items ?? []).some((item) => item.isRegularItem()))
         },
-        onCommand: () => addon.hooks.onDialogEvents('updateFwci'),
+        onCommand: (_event, context) => addon.hooks.onDialogEvents('updateFwci', context.items),
       },
     ],
   })
@@ -276,6 +270,7 @@ export function registerFwciMenus(): void {
       {
         menuType: 'menuitem',
         l10nID: getLocaleID('menuitem-refresh-fwci-library'),
+        icon: IMPACT_ICON,
         onCommand: () => addon.hooks.onDialogEvents('refreshFwciLibrary'),
       },
     ],

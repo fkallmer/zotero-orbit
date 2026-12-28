@@ -418,7 +418,7 @@ function bindNetworkLimitFields(window: Window): void {
 }
 
 export function registerPrefsScripts(_window: Window) {
-  // See addon/content/preferences.xhtml onpaneload
+  // Called from addon/content/preferences.js once the pane's markup is in.
   if (!addon.data.prefs) {
     addon.data.prefs = {
       window: _window,
@@ -452,4 +452,12 @@ function bindPrefEvents() {
   })
 
   bindApiKeyField(window)
+
+  // The validate buttons once had inline oncommand handlers in the markup.
+  byId(window, `${prefPrefix}-validate-databases`)?.addEventListener('command', () => {
+    validateDatabaseOrderUI(window)
+  })
+  byId(window, apiKeyValidateId)?.addEventListener('command', () => {
+    void validateApiKeyUI(window)
+  })
 }

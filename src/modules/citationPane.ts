@@ -16,6 +16,7 @@ import { debugLog } from '../utils/log'
 import { getPref } from '../utils/prefs'
 import { readCache } from '../utils/recordCache'
 import { toS2PaperRefs } from '../utils/s2Identifiers'
+import { paneOf } from '../utils/window'
 
 import { buildChartModel, renderChartSvg } from './citationChart.core.ts'
 import { Core, getDatabaseColors, getOperationName, Helpers, updateItem } from './citationCounts'
@@ -520,7 +521,8 @@ function renderReferences(doc: Document, body: HTMLElement, data: PaneData): voi
       name.style.cursor = 'pointer'
       name.addEventListener('click', (event) => {
         event.preventDefault()
-        void Zotero.getActiveZoteroPane()?.selectItem(itemID)
+        // The pane of the window this section is in: Zotero 11 can have several.
+        void paneOf(doc)?.selectItem(itemID)
       })
     } else if (ref.doi) {
       name = link(doc, label, `https://doi.org/${ref.doi}`)
