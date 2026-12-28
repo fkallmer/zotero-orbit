@@ -12,8 +12,8 @@
   "applications": {
     "zotero": {
       "id": "__addonID__",
-      "strict_min_version": "9.999",
-      "strict_max_version": "10.*"
+      "strict_min_version": "10.999",
+      "strict_max_version": "11.*"
     }
   }
 }

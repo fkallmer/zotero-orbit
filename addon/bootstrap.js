@@ -140,10 +140,11 @@ function installRuntimeBridge(context) {
   context.AbortController = capabilities ? capabilities.AbortController : makeUnavailableStub('AbortController')
   context.DOMException = capabilities ? capabilities.DOMException : makeUnavailableStub('DOMException')
   context.AbortSignal = capabilities ? capabilities.AbortSignal : makeUnavailableSignalStub()
-  // Only `.now()` is consumed by the bundle; Cu.now() is monotonic ms.
+  // Only `.now()` is consumed by the bundle. ChromeUtils.now() is monotonic ms;
+  // Cu.now(), used here before, is gone in Zotero 11 (Firefox 153).
   context.performance = {
     now: function () {
-      return Components.utils.now()
+      return ChromeUtils.now()
     },
   }
   // Realm-independent microtask. A throwing callback shows up as an unhandled
@@ -187,7 +188,13 @@ async function startup({ id, version, resourceURI, rootURI }, reason) {
   installRuntimeBridge(ctx)
   ctx._globalThis = ctx
 
-  Services.scriptloader.loadSubScript(`${rootURI}/content/scripts/__addonRef__.js`, ctx)
+  // Zotero 11 (Firefox 153) refuses jar:file: and file: URIs in the script
+  // loader unless the caller opts in; Zotero only lets plain loadSubScript
+  // through for now.
+  Services.scriptloader.loadSubScriptWithOptions(`${rootURI}/content/scripts/__addonRef__.js`, {
+    target: ctx,
+    allowUnsafeURL: true,
+  })
   await Zotero.__addonInstance__.hooks.onStartup()
 }
 

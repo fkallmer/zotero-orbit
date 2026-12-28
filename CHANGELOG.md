@@ -17,6 +17,32 @@ All notable changes to Orbit. The format follows
   10.1068/htec302. The legend entry is a filter like the others and is left
   out when nothing was found. Two extra OpenAlex requests per graph, cached.
 
+## [0.3.5] — 2026-12-28
+
+### Changed
+
+- **Orbit runs on Zotero 11, and only there.** Zotero 10 stays on 0.3.4.
+  Zotero 11 uses Firefox 153 as its base and can have several main windows,
+  each with library tabs of its own.
+
+### Fixed
+
+- **Menus act on the window they were opened in.** With several Zotero
+  windows open, "Update Citation Tallies", "Update field-weighted impact" and
+  "Citation graph" used whichever window had been used last, not the one the
+  menu belonged to.
+  Opening an item from the item pane or a graph now selects it in the same
+  window.
+- **"Citation graph" on a collection graphs the collection that was
+  right-clicked.** Zotero 11 no longer selects a collection on right-click,
+  so the menu would have graphed the selected one. The entry is hidden on rows
+  that are not collections.
+- **Every Orbit menu entry has an icon again.** Two pointed at a file Zotero 11
+  no longer has. Tallies, field-weighted impact and the citation graph now
+  each have one of Orbit's own.
+- **Item menu entries are hidden when nothing they can work on is
+  selected.** They were meant to be, but the check never took effect.
+
 ## [0.3.4] — 2026-12-03
 
 ### Changed
@@ -254,7 +280,8 @@ First release under the Orbit name, forked from
 - A citation graph tab for one paper: what it cites and what cites it, with
   selectable axes and the citations among its neighbours.
 
-[Unreleased]: https://github.com/fkallmer/zotero-orbit/compare/v0.3.4...HEAD
+[Unreleased]: https://github.com/fkallmer/zotero-orbit/compare/v0.3.5...HEAD
+[0.3.5]: https://github.com/fkallmer/zotero-orbit/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/fkallmer/zotero-orbit/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/fkallmer/zotero-orbit/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/fkallmer/zotero-orbit/compare/v0.3.1...v0.3.2
