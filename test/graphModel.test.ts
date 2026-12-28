@@ -186,6 +186,7 @@ describe('renderGraphSvg', () => {
       ],
       options,
     )
+    assert.ok(withCoCited)
     const svg = renderGraphSvg(withCoCited, theme)
     const line = svg.match(/<line data-edge="1" data-key="beside"[^>]*>/)?.[0] ?? ''
     assert.ok(line, 'no edge to the co-cited work')
