@@ -1,6 +1,6 @@
 {
   "name": "zotero-orbit",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "private": true,
   "description": "Citation counts, context and a citation graph for Zotero items",
   "author": "Falk-Richard Kallmer",

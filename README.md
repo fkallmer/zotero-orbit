@@ -16,9 +16,9 @@
   <a href="https://opensource.org/licenses/MPL-2.0"><img src="https://img.shields.io/badge/Scholar%20client-MPL%202.0-brightgreen.svg" alt="Google Scholar client: MPL-2.0" /></a>
 </p>
 
-![Test Coverage - Lines](https://img.shields.io/badge/lines-74.84%25-yellow.svg)
-![Test Coverage - Branches](https://img.shields.io/badge/branches-87.93%25-brightgreen.svg)
-![Test Coverage - Functions](https://img.shields.io/badge/functions-67.32%25-yellow.svg)
+![Test Coverage - Lines](https://img.shields.io/badge/lines-76.97%25-yellow.svg)
+![Test Coverage - Branches](https://img.shields.io/badge/branches-91.15%25-brightgreen.svg)
+![Test Coverage - Functions](https://img.shields.io/badge/functions-75.00%25-yellow.svg)
 
 ![The graph tab, with one work pointed at](docs/assets/readme/graph.png)
 
@@ -111,7 +111,9 @@ A second, sortable column shows OpenAlex's field-weighted citation impact — ho
 a paper compares to others of its field, year and type, where 1.0 is average.
 Above, it separates AlexNet from Watson and Crick: 4424 against 55, on 75,675
 citations against 13,303. A raw count cannot say that. A `–` means that source
-has no number for the work, not a count of zero.
+has no number for the work, not a count of zero. Updating the counts updates the
+impact too; to update it alone, right-click the items → **Update field-weighted
+impact**, or run `Tools → Fill in missing field-weighted impact`.
 
 ### Item pane section
 
@@ -220,11 +222,14 @@ From the graph's export menu:
 | 10      | [0.3.4](https://github.com/fkallmer/zotero-orbit/releases/tag/v0.3.4)                                                    |
 | 7, 8, 9 | not supported — use [Citation Tally](https://github.com/daeh/zotero-citation-tally/releases), which Orbit is forked from |
 
-1. Download `orbit.xpi` from the [latest release](https://github.com/fkallmer/zotero-orbit/releases/latest).
+1. Download `orbit.xpi` from the release that fits your Zotero version.
 2. In Zotero: `Tools → Plugins`, then `Install Plugin From File…` from the gear icon ⛭.
 3. Choose the file, and restart Zotero.
 
-Orbit updates itself through Zotero's plugin updates.
+Orbit updates itself through Zotero's plugin updates. Releases after 0.3.4 need
+Zotero 11, so on Zotero 10 Orbit stays at 0.3.4. If Orbit is disabled after you
+move from Zotero 10 to 11, choose `Check for Updates` from the same gear menu, or
+install the latest release by hand.
 
 ## Quick start
 
@@ -309,8 +314,11 @@ not the same paper.
 
 ### Why is a paper missing a count, or the whole item pane?
 
-Orbit looks work up by DOI or arXiv ID only. Journal articles and conference
-papers usually carry one; web pages, theses and datasets often do not.
+Most lookups need a DOI or arXiv ID. Journal articles and conference papers
+usually carry one; web pages, theses and datasets often do not. Only OpenAlex and
+Google Scholar can also search by title, and neither is on by default: add
+`openalex` or `googlescholar` to **Databases** in the settings. A work OpenAlex
+finds that way fills the item pane as well.
 
 ### Why are some clusters called "Cluster 3"?
 
